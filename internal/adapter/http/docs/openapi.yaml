@@ -350,6 +350,136 @@ paths:
           $ref: '#/components/responses/RateLimited'
         '500':
           $ref: '#/components/responses/InternalError'
+  /api/v1/auth/email-verification/request:
+    post:
+      tags:
+        - auth
+      operationId: requestEmailVerification
+      summary: Solicitar código de verificación de correo
+      description: Solicita un código para el correo registrado de la sesión actual.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '202':
+          description: Solicitud recibida.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/auth/email-verification/confirm:
+    post:
+      tags:
+        - auth
+      operationId: confirmEmailVerification
+      summary: Confirmar el correo
+      description: Confirma el correo registrado para la sesión actual con un código de un solo uso.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailVerificationConfirmRequest'
+      responses:
+        '204':
+          description: Correo confirmado.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/auth/password-reset/request:
+    post:
+      tags:
+        - auth
+      operationId: requestPasswordReset
+      summary: Solicitar recuperación de contraseña
+      description: Si la cuenta es elegible, se enviará un código. La respuesta es la misma para todos los correos válidos.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetRequest'
+      responses:
+        '202':
+          description: Solicitud recibida.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/auth/password-reset/confirm:
+    post:
+      tags:
+        - auth
+      operationId: confirmPasswordReset
+      summary: Restablecer la contraseña
+      description: Cambia la contraseña con un código de un solo uso y revoca las sesiones anteriores.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetConfirmRequest'
+      responses:
+        '204':
+          description: Contraseña restablecida.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/me:
     get:
       tags:
@@ -3597,6 +3727,10 @@ components:
         createdAt:
           type: string
           format: date-time
+        emailVerifiedAt:
+          type: string
+          format: date-time
+          description: Fecha de confirmación del correo. Se omite hasta confirmarlo.
     PublicUser:
       type: object
       description: Perfil público; nunca incluye correo ni teléfono (Art. VI.4).
@@ -3648,6 +3782,44 @@ components:
           $ref: '#/components/schemas/User'
         tokens:
           $ref: '#/components/schemas/Tokens'
+    EmailVerificationConfirmRequest:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          $ref: '#/components/schemas/AccountEmailCode'
+    PasswordResetRequest:
+      type: object
+      required:
+        - email
+      properties:
+        email:
+          type: string
+          format: email
+    PasswordResetConfirmRequest:
+      type: object
+      required:
+        - email
+        - code
+        - newPassword
+      properties:
+        email:
+          type: string
+          format: email
+        code:
+          $ref: '#/components/schemas/AccountEmailCode'
+        newPassword:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 72
+          writeOnly: true
+    AccountEmailCode:
+      type: string
+      pattern: ^[0-9]{8}$
+      writeOnly: true
+      description: Código de un solo uso. Puede empezar con cero.
     RegisterRequest:
       type: object
       required:

@@ -65,7 +65,7 @@ func (s *Service) DeleteAccount(ctx context.Context, userID, password string) er
 	deleted := false
 	err = s.d.Tx.Do(ctx, func(tx context.Context) error {
 		deleted = false // el driver puede repetir la función
-		return s.eraseInTx(tx, u.ID, now, &deleted)
+		return s.eraseInTx(tx, u, now, &deleted)
 	})
 	if err != nil {
 		if domain.Is(err, domain.ErrActiveBookings) {
@@ -85,13 +85,21 @@ func (s *Service) DeleteAccount(ctx context.Context, userID, password string) er
 
 // eraseInTx es el cuerpo de la transacción de la baja. Pone *deleted en true si
 // esta ejecución dio de baja la cuenta.
-func (s *Service) eraseInTx(tx context.Context, userID string, now time.Time, deleted *bool) error {
+func (s *Service) eraseInTx(tx context.Context, account domain.User, now time.Time, deleted *bool) error {
+	userID := account.ID
 	locked, err := s.d.Users.LockActive(tx, userID)
 	if err != nil {
 		return fmt.Errorf("cerrojo de la cuenta: %w", err)
 	}
 	if !locked {
 		return nil // la cuenta ya no está activa (RF-05)
+	}
+	current, err := s.d.Users.ByID(tx, userID)
+	if err != nil {
+		return fmt.Errorf("leer cuenta bloqueada: %w", err)
+	}
+	if current.CredentialGeneration != account.CredentialGeneration {
+		return domain.ErrWrongPassword
 	}
 	// Segunda comprobación, ya dentro de la transacción: si una reserva se
 	// aceptó entre la primera y esta, la baja se rechaza sin cambios (CA-04).
@@ -123,6 +131,11 @@ func (s *Service) eraseInTx(tx context.Context, userID string, now time.Time, de
 	}
 	if err := s.d.Refresh.DeleteAllForUser(tx, userID); err != nil {
 		return fmt.Errorf("borrar sesiones: %w", err)
+	}
+	if s.d.EmailErasure != nil {
+		if err := s.d.EmailErasure(tx, userID, current.Email); err != nil {
+			return fmt.Errorf("borrar desafíos de correo: %w", err)
+		}
 	}
 	if s.d.Jobs != nil && len(jobs) > 0 {
 		if err := s.d.Jobs.Enqueue(tx, jobs, now); err != nil {

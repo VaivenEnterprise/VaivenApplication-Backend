@@ -21,26 +21,28 @@ const RefreshTokensCollection = "refresh_tokens"
 // refreshDoc es el documento BSON de refresh_tokens. Solo guarda el hash del
 // token (plan P-03).
 type refreshDoc struct {
-	ID        bson.ObjectID `bson:"_id,omitempty"`
-	UserID    string        `bson:"userId"`
-	FamilyID  string        `bson:"familyId"`
-	TokenHash string        `bson:"tokenHash"`
-	ExpiresAt time.Time     `bson:"expiresAt"`
-	UsedAt    *time.Time    `bson:"usedAt,omitempty"`
-	RevokedAt *time.Time    `bson:"revokedAt,omitempty"`
-	CreatedAt time.Time     `bson:"createdAt"`
+	ID                   bson.ObjectID `bson:"_id,omitempty"`
+	UserID               string        `bson:"userId"`
+	FamilyID             string        `bson:"familyId"`
+	TokenHash            string        `bson:"tokenHash"`
+	ExpiresAt            time.Time     `bson:"expiresAt"`
+	UsedAt               *time.Time    `bson:"usedAt,omitempty"`
+	RevokedAt            *time.Time    `bson:"revokedAt,omitempty"`
+	CreatedAt            time.Time     `bson:"createdAt"`
+	CredentialGeneration int64         `bson:"credentialGeneration,omitempty"`
 }
 
 func (d refreshDoc) toDomain() domain.RefreshToken {
 	return domain.RefreshToken{
-		ID:        d.ID.Hex(),
-		UserID:    d.UserID,
-		FamilyID:  d.FamilyID,
-		TokenHash: d.TokenHash,
-		ExpiresAt: d.ExpiresAt.UTC(),
-		UsedAt:    utcPtr(d.UsedAt),
-		RevokedAt: utcPtr(d.RevokedAt),
-		CreatedAt: d.CreatedAt.UTC(),
+		ID:                   d.ID.Hex(),
+		UserID:               d.UserID,
+		FamilyID:             d.FamilyID,
+		TokenHash:            d.TokenHash,
+		ExpiresAt:            d.ExpiresAt.UTC(),
+		UsedAt:               utcPtr(d.UsedAt),
+		RevokedAt:            utcPtr(d.RevokedAt),
+		CreatedAt:            d.CreatedAt.UTC(),
+		CredentialGeneration: d.CredentialGeneration,
 	}
 }
 
@@ -83,12 +85,13 @@ func (r *RefreshRepo) EnsureIndexes(ctx context.Context) error {
 // Create guarda un refresh token nuevo.
 func (r *RefreshRepo) Create(ctx context.Context, t domain.RefreshToken) error {
 	d := refreshDoc{
-		ID:        bson.NewObjectID(),
-		UserID:    t.UserID,
-		FamilyID:  t.FamilyID,
-		TokenHash: t.TokenHash,
-		ExpiresAt: t.ExpiresAt,
-		CreatedAt: t.CreatedAt,
+		ID:                   bson.NewObjectID(),
+		UserID:               t.UserID,
+		FamilyID:             t.FamilyID,
+		TokenHash:            t.TokenHash,
+		ExpiresAt:            t.ExpiresAt,
+		CreatedAt:            t.CreatedAt,
+		CredentialGeneration: t.CredentialGeneration,
 	}
 	if _, err := r.col.InsertOne(ctx, d); err != nil {
 		return fmt.Errorf("refresh_tokens: insertar: %w", err)

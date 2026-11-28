@@ -174,8 +174,8 @@ func TestEnforceValidatorsErrors(t *testing.T) {
 
 func TestAllValidatorSpecsCoverEveryCollection(t *testing.T) {
 	specs := allValidatorSpecs()
-	if len(specs) != 18 { // users, refresh_tokens, items + 15 de campos opcionales
-		t.Errorf("colecciones = %d, want 18", len(specs))
+	if len(specs) != 19 { // users, refresh_tokens, auth_email_challenges, items + 15 de campos opcionales
+		t.Errorf("colecciones = %d, want 19", len(specs))
 	}
 	seen := map[string]bool{}
 	for _, sp := range specs {

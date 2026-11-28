@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	tcmongo "github.com/testcontainers/testcontainers-go/modules/mongodb"
 	drv "go.mongodb.org/mongo-driver/v2/mongo"
 
@@ -225,7 +226,7 @@ func TestIntegrationUserRepoProfileAndAdmin(t *testing.T) {
 	}
 }
 
-func TestIntegrationUpdatePasswordHash(t *testing.T) { // auditoría 2026-11-07, N2
+func TestIntegrationSwapPasswordHash(t *testing.T) {
 	ctx := context.Background()
 	repo := NewUserRepo(newSchemaDB(t))
 	if err := repo.EnsureIndexes(ctx); err != nil {
@@ -237,26 +238,56 @@ func TestIntegrationUpdatePasswordHash(t *testing.T) { // auditoría 2026-11-07,
 	}
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	const newHash = "$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$aGFzaA"
-	if err := repo.UpdatePasswordHash(ctx, ana.ID, newHash, now); err != nil {
-		t.Fatalf("UpdatePasswordHash: %v", err)
-	}
+	swapped, err := repo.SwapPasswordHash(ctx, ana.ID, ana.PasswordHash, newHash, now)
+	require.NoError(t, err)
+	require.True(t, swapped)
 	got, _ := repo.ByID(ctx, ana.ID)
 	if got.PasswordHash != newHash || got.Version != ana.Version+1 || !got.UpdatedAt.Equal(now) {
 		t.Errorf("tras actualizar = %+v", got)
 	}
 	// Bajo $jsonSchema, un hash vacío se rechaza.
-	if err := repo.UpdatePasswordHash(ctx, ana.ID, "", now); err == nil {
+	if _, err := repo.SwapPasswordHash(ctx, ana.ID, newHash, "", now); err == nil {
 		t.Error("un hash vacío debe rechazarlo la validación")
 	}
 	for _, id := range []string{"no-es-id", "0123456789abcdef01234567"} {
-		if err := repo.UpdatePasswordHash(ctx, id, newHash, now); !domain.Is(err, domain.ErrUserNotFound) {
-			t.Errorf("UpdatePasswordHash(%s) = %v", id, err)
-		}
+		swapped, err := repo.SwapPasswordHash(ctx, id, newHash, newHash, now)
+		require.NoError(t, err)
+		require.False(t, swapped)
 	}
 	if err := repo.Deactivate(ctx, ana.ID, domain.AnonymizedEmail(ana.ID), now); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.UpdatePasswordHash(ctx, ana.ID, newHash, now); !domain.Is(err, domain.ErrUserNotFound) {
-		t.Errorf("cuenta dada de baja = %v, want ErrUserNotFound", err)
-	}
+	swapped, err = repo.SwapPasswordHash(ctx, ana.ID, newHash, newHash, now)
+	require.NoError(t, err)
+	require.False(t, swapped)
+}
+
+func TestIntegrationCredentialGeneration(t *testing.T) {
+	ctx := context.Background()
+	repo := NewUserRepo(newSchemaDB(t))
+	ana, err := repo.Create(ctx, newUser("generation@example.com"))
+	require.NoError(t, err)
+	require.Zero(t, ana.CredentialGeneration)
+	current, err := repo.CurrentCredentialGeneration(ctx, ana.ID, 0)
+	require.NoError(t, err)
+	require.True(t, current)
+
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	changed, err := repo.ResetPassword(ctx, ana.ID, ana.Email, "new-password-hash", 0, now)
+	require.NoError(t, err)
+	require.True(t, changed)
+	changed, err = repo.SwapPasswordHash(ctx, ana.ID, ana.PasswordHash, "stale-rehash", now)
+	require.NoError(t, err)
+	require.False(t, changed)
+	u, err := repo.ByID(ctx, ana.ID)
+	require.NoError(t, err)
+	require.Equal(t, "new-password-hash", u.PasswordHash)
+	require.EqualValues(t, 1, u.CredentialGeneration)
+
+	current, err = repo.CurrentCredentialGeneration(ctx, ana.ID, 0)
+	require.NoError(t, err)
+	require.False(t, current)
+	current, err = repo.CurrentCredentialGeneration(ctx, ana.ID, 1)
+	require.NoError(t, err)
+	require.True(t, current)
 }

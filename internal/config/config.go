@@ -42,6 +42,8 @@ type Config struct {
 
 	// Autenticación (spec 003, plan §5).
 	Auth Auth
+	// SMTP entrega el correo transaccional de cuenta (spec 023).
+	SMTP SMTP
 	// Imágenes (spec 004, plan §5).
 	Images Images
 	// Push configura el envío de notificaciones por Expo (spec 011).
@@ -129,6 +131,7 @@ func load(lookup lookupFunc) (Config, error) {
 	cfg.Redis = loadRedis(&r, cfg.AppEnv)
 	cfg.TLS = loadTLS(&r, cfg.AppEnv)
 	cfg.Auth = loadAuth(&r, cfg.AppEnv)
+	cfg.SMTP = loadSMTP(&r, cfg.Auth.AccessSecret)
 	cfg.Images = loadImages(&r)
 	cfg.Push = loadPush(&r, cfg.AppEnv)
 	cfg.AI = loadAI(&r, cfg.AppEnv)
