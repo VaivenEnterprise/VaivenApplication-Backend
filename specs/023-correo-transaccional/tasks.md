@@ -102,6 +102,11 @@
   - Agente · `qa-go`. Dependencia · T013a.
   - Aceptación · el comando y las pruebas de índices reconocen las definiciones MongoDB efectivas.
 
+- [x] **T013c** Verificar el ciclo de validadores desde administración
+  - Archivos · `cmd/admin/enforce_validators_integration_test.go`.
+  - Agente · `qa-go`. Dependencia · T012.
+  - Aceptación · el validador de desafíos conserva su esquema en ambos modos y los campos de las demás colecciones mantienen su transición.
+
 - [x] **T014** Revisar conformidad y operación
   - Archivos · `docs/servicios.md`, `memoria.md`, `ROADMAP.md`.
   - Agente · `revisor-constitucion`. Dependencia · T013.
