@@ -1,0 +1,13 @@
+# Capa de VM1 en el modo «dos VMs»: publica MongoDB y Redis de PRODUCCIÓN solo en
+# la IP PRIVADA de VM1, en puertos distintos de los de staging (27117 y 6479),
+# porque ambos entornos comparten la misma IP. Ver data-publish-staging.yml.
+#
+#   VM1_PRIVATE_IP=10.20.1.10 docker compose --env-file /opt/vaiven/production/data.env \
+#     -f deploy/production/docker-compose.yml -f deploy/ha/data-publish-production.yml up -d
+services:
+  mongo:
+    ports:
+      - "${VM1_PRIVATE_IP:?falta VM1_PRIVATE_IP}:27117:27017"
+  redis:
+    ports:
+      - "${VM1_PRIVATE_IP:?falta VM1_PRIVATE_IP}:6479:6379"

@@ -48,7 +48,12 @@ env:
   SIGNER_ISSUER: https://token.actions.githubusercontent.com
   AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP || 'rg-vaiven' }}
   AZURE_VM_NAME: ${{ vars.AZURE_VM_NAME || 'vm-vaiven' }}
-  AZURE_HOST: vaiven-staging.westus2.cloudapp.azure.com
+  # Modo «dos VMs» (docs/migracion-cuenta-nueva.md): variable de repositorio
+  # AZURE_VM_NAMES con las VMs separadas por espacio, la de datos (VM1) primero.
+  # Sin ella se despliega a la única AZURE_VM_NAME, como siempre.
+  AZURE_VM_NAMES: ${{ vars.AZURE_VM_NAMES || vars.AZURE_VM_NAME || 'vm-vaiven' }}
+  # Nombre DNS del certificado (el del balanceador en el modo dos VMs).
+  AZURE_HOST: ${{ vars.AZURE_HOST || 'vaiven-staging.westus2.cloudapp.azure.com' }}
   API_PORT: '8443'
 
 jobs:
@@ -255,7 +260,7 @@ jobs:
     timeout-minutes: 15
     environment:
       name: staging
-      url: https://vaiven-staging.westus2.cloudapp.azure.com:8443/api/v1/meta
+      url: https://${{ vars.AZURE_HOST || 'vaiven-staging.westus2.cloudapp.azure.com' }}:8443/api/v1/meta
     permissions:
       contents: read
       id-token: write
@@ -347,18 +352,27 @@ jobs:
             fi
             cat deploy/remote-deploy.sh
           } >"$payload"
-          out=$(az vm run-command invoke \
-            --resource-group "$AZURE_RESOURCE_GROUP" --name "$AZURE_VM_NAME" \
-            --command-id RunShellScript --scripts "@$payload" \
-            --query 'value[0].message' --output tsv)
-          printf '%s\n' "$out"
-          result=$(printf '%s\n' "$out" | grep -o 'VAIVEN_DEPLOY_RESULT=[a-z_]*' | tail -n 1 | cut -d= -f2)
-          echo "Resultado en la VM: \`${result:-desconocido}\` (modo $MODE)" >>"$GITHUB_STEP_SUMMARY"
-          case "$MODE:$result" in
-            deploy:deployed|rollback:rolled_back) ;;
-            deploy:rolled_back) echo "::error::La versión $TAG falló y la VM volvió a la anterior"; exit 1 ;;
-            *) echo "::error::El despliegue falló en la VM (resultado: ${result:-sin resultado})"; exit 1 ;;
-          esac
+          # Una VM por vez, la de datos primero (rodante: el balanceador saca del
+          # grupo la VM cuya API no responde /healthz). Un fallo detiene el resto.
+          role=data
+          for vm in $AZURE_VM_NAMES; do
+            vm_payload="$RUNNER_TEMP/remote-deploy-$vm.sh"
+            { head -n 1 "$payload"; printf 'export ROLE=%q\n' "$role"; tail -n +2 "$payload"; } >"$vm_payload"
+            out=$(az vm run-command invoke \
+              --resource-group "$AZURE_RESOURCE_GROUP" --name "$vm" \
+              --command-id RunShellScript --scripts "@$vm_payload" \
+              --query 'value[0].message' --output tsv)
+            rm -f "$vm_payload"
+            printf '%s\n' "$out"
+            result=$(printf '%s\n' "$out" | grep -o 'VAIVEN_DEPLOY_RESULT=[a-z_]*' | tail -n 1 | cut -d= -f2)
+            echo "Resultado en $vm ($role): \`${result:-desconocido}\` (modo $MODE)" >>"$GITHUB_STEP_SUMMARY"
+            case "$MODE:$result" in
+              deploy:deployed|rollback:rolled_back) ;;
+              deploy:rolled_back) echo "::error::La versión $TAG falló en $vm y volvió a la anterior"; exit 1 ;;
+              *) echo "::error::El despliegue falló en $vm (resultado: ${result:-sin resultado})"; exit 1 ;;
+            esac
+            role=app
+          done
       - name: Azure logout
         if: always()
         shell: bash
@@ -373,7 +387,7 @@ jobs:
     steps:
       - name: /healthz, /readyz and /api/v1/meta
         env:
-          BASE: https://vaiven-staging.westus2.cloudapp.azure.com:8443
+          BASE: https://${{ vars.AZURE_HOST || 'vaiven-staging.westus2.cloudapp.azure.com' }}:8443
           MODE: ${{ needs.prepare.outputs.action }}
           TAG: ${{ needs.prepare.outputs.tag }}
         shell: bash

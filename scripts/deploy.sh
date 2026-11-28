@@ -141,6 +141,12 @@ fi
 AZURE_HOST=${AZURE_HOST:-vaiven-staging.westus2.cloudapp.azure.com}
 SSH_USER=${SSH_USER:-azureuser}
 SSH_KEY=${SSH_KEY:-$HOME/.ssh/vaiven_azure}
+# Modo «dos VMs» (docs/migracion-cuenta-nueva.md): AZURE_HOST es el nombre del
+# balanceador; SSH_PORT 2201 = VM1 (ROLE=data), 2202 = VM2 (ROLE=app). Se despliega
+# una VM por ejecución, VM1 primero. Sin estas variables, una sola VM como siempre.
+SSH_PORT=${SSH_PORT:-22}
+ROLE=${ROLE:-data}
+case "$ROLE" in data | app) ;; *) die "ROLE debe ser data o app" ;; esac
 REMOTE_DIR=/opt/vaiven/$ENV_NAME
 
 if [ -z "${ENGINE:-}" ]; then
@@ -155,7 +161,7 @@ if [ -z "${ENGINE:-}" ]; then
 fi
 
 ssh_vm() {
-    ssh -i "$SSH_KEY" -o BatchMode=yes -o ConnectTimeout=20 "$SSH_USER@$AZURE_HOST" "$@"
+    ssh -i "$SSH_KEY" -p "$SSH_PORT" -o BatchMode=yes -o ConnectTimeout=20 "$SSH_USER@$AZURE_HOST" "$@"
 }
 
 log() { printf '[deploy %s] %s\n' "$ENV_NAME" "$*"; }
@@ -163,6 +169,12 @@ log() { printf '[deploy %s] %s\n' "$ENV_NAME" "$*"; }
 # Levanta la etiqueta indicada con Compose en la VM.
 compose_up() {
     local tag=$1
+    # VM2: la red externa de Compose queda vacía (las bases están en VM1).
+    if [ "$ROLE" = app ]; then
+        local net=base_vaiven-net
+        [ "$ENV_NAME" = production ] && net=vaiven-production-net
+        ssh_vm "sudo docker network inspect '$net' >/dev/null 2>&1 || sudo docker network create '$net' >/dev/null" </dev/null
+    fi
     # El directorio es de deploy (750): se entra con sudo.
     ssh_vm "sudo sh -c \"cd '$REMOTE_DIR' && VAIVEN_ENV='$ENV_NAME' API_IMAGE_TAG='$tag' API_PORT='$API_PORT' docker compose up -d --remove-orphans api\"" </dev/null
 }
@@ -218,14 +230,23 @@ log "Enviando la imagen a la VM"
 ssh_vm "sudo docker image inspect 'vaiven-api:$TAG' >/dev/null 2>&1 || sudo docker tag 'localhost/vaiven-api:$TAG' 'vaiven-api:$TAG'" </dev/null
 
 # 4. Compose y hook del certificado.
-scp -q -i "$SSH_KEY" -o BatchMode=yes \
+scp -q -P "$SSH_PORT" -i "$SSH_KEY" -o BatchMode=yes \
     "$REPO_ROOT/deploy/docker-compose.yml" "$REPO_ROOT/deploy/certbot-deploy-hook.sh" \
     "$SSH_USER@$AZURE_HOST:/tmp/"
-ssh_vm "sudo install -d -m 0750 -o deploy -g deploy '$REMOTE_DIR' \
-    && sudo install -m 0644 -o deploy -g deploy /tmp/docker-compose.yml '$REMOTE_DIR/docker-compose.yml' \
-    && sudo install -m 0755 /tmp/certbot-deploy-hook.sh /etc/letsencrypt/renewal-hooks/deploy/vaiven-api.sh \
-    && rm -f /tmp/docker-compose.yml /tmp/certbot-deploy-hook.sh \
-    && sudo test -f /opt/vaiven/certs/privkey.pem || sudo AZURE_HOST='$AZURE_HOST' /etc/letsencrypt/renewal-hooks/deploy/vaiven-api.sh" </dev/null
+if [ "$ROLE" = app ]; then
+    # VM2 no tiene certbot: el certificado lo envía VM1 (deploy/ha/vm1-push.sh).
+    ssh_vm "sudo install -d -m 0750 -o deploy -g deploy '$REMOTE_DIR' \
+        && sudo install -m 0644 -o deploy -g deploy /tmp/docker-compose.yml '$REMOTE_DIR/docker-compose.yml' \
+        && rm -f /tmp/docker-compose.yml /tmp/certbot-deploy-hook.sh \
+        && sudo test -f /opt/vaiven/certs/privkey.pem" </dev/null \
+        || { echo "Falta /opt/vaiven/certs en VM2: ejecuta en VM1 deploy/ha/vm1-push.sh cert." >&2; exit 1; }
+else
+    ssh_vm "sudo install -d -m 0750 -o deploy -g deploy '$REMOTE_DIR' \
+        && sudo install -m 0644 -o deploy -g deploy /tmp/docker-compose.yml '$REMOTE_DIR/docker-compose.yml' \
+        && sudo install -m 0755 /tmp/certbot-deploy-hook.sh /etc/letsencrypt/renewal-hooks/deploy/vaiven-api.sh \
+        && rm -f /tmp/docker-compose.yml /tmp/certbot-deploy-hook.sh \
+        && sudo test -f /opt/vaiven/certs/privkey.pem || sudo AZURE_HOST='$AZURE_HOST' /etc/letsencrypt/renewal-hooks/deploy/vaiven-api.sh" </dev/null
+fi
 
 # 5. Guarda la etiqueta anterior para --rollback y arranca la nueva.
 ssh_vm "sudo sh -c \"cd '$REMOTE_DIR' && { [ -f current-tag ] && cp current-tag previous-tag || true; } && echo '$TAG' > current-tag\"" </dev/null
