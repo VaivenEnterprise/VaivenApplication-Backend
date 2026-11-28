@@ -89,6 +89,12 @@
   - Aceptación: RF-07; retención de 12 meses documentada; la CI ejecuta la verificación y falla si hay manipulación
   - Refs: RF-07
 
+- [x] **T018** [P] Pruebas de límite de tasa directas y cotas del contrato al día
+  - Archivos: `internal/auth/adapter/http/email_ratelimit_test.go`, `internal/reco/adapter/http/read_ratelimit_test.go`, `cmd/api/routes_security_test.go`
+  - Agente: `qa-go` · Dueño: BE-B · Depende de: T003
+  - Aceptación: 429 con `Retry-After` y sobre estándar, por IP y por identidad, en `POST /auth/email-verification/request`, `/auth/email-verification/confirm` y `/auth/password-reset/confirm`; 429 en `GET /recommendations` y `DELETE /recommendations/history` (límite de lecturas compartido, por persona); las cotas de `TestEveryOperationIsClassified` (≥ 73 operaciones) y `TestProtectedOperationsRequireSession` (≥ 64 protegidas) coinciden con el contrato actual, de modo que una operación que desaparece falla
+  - **Hecho (2026-11-28):** pruebas unitarias sin contenedores; verificadas en verde con `-race`.
+
 ## Fase 3 — cierre de C-10 (tareas humanas)
 
 - [ ] **T013** Suplente de guardia con nombre y escalamiento
