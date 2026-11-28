@@ -24,6 +24,10 @@ La topología de una sola VM conserva un único punto de fallo. Standard Load Ba
 
 El frontend privado necesita clientes con acceso a la VNet. El endpoint público y el DNS que usan las aplicaciones permanecen en la VM actual. Para evaluar capacidad, registrar el número de backends sanos, solicitudes por segundo, conexiones concurrentes, p95 y memoria de cada API, además del p95 de MongoDB y Redis. Dos procesos en la misma VM siguen compartiendo el mismo límite de CPU y memoria.
 
+## Modo «dos VMs + balanceador público» (cuenta nueva)
+
+`infra/ha.bicep` (parámetros `infra/params/ha.bicepparam`, módulos `ha-network`, `ha-load-balancer`, `ha-nic` y `pilot-vm`) crea desde cero, en un grupo vacío, dos VMs con un balanceador Standard público de capa 4. Es independiente de `main.bicep` (que solo referencia recursos existentes). Diseño, costo y runbook completo en [`docs/migracion-cuenta-nueva.md`](migracion-cuenta-nueva.md); validación estática con `node scripts/verify-ha-iac.mjs ha.json ha-params.json` (corre en `.github/workflows/iac.yml`).
+
 ## Validación local
 
 Usar el CLI de Bicep sin iniciar sesión en Azure.

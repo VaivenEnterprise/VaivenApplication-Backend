@@ -68,7 +68,7 @@ func (s *Service) upgradeHash(ctx context.Context, u *domain.User, password stri
 	if err != nil {
 		return
 	}
-	if err := s.d.Users.UpdatePasswordHash(ctx, u.ID, hash, s.now()); err != nil {
+	if swapped, err := s.d.Users.SwapPasswordHash(ctx, u.ID, u.PasswordHash, hash, s.now()); err != nil || !swapped {
 		return
 	}
 	u.PasswordHash = hash

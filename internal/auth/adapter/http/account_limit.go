@@ -27,17 +27,20 @@ type accountLimiter struct {
 
 // allow indica si el correo aún tiene intentos en la ventana.
 func (a accountLimiter) allow(ctx context.Context, email string) bool {
+	sum := sha256.Sum256([]byte(domain.NormalizeEmail(email)))
+	return a.allowKey(ctx, "login-account:"+hex.EncodeToString(sum[:]), AccountLoginWindow)
+}
+
+func (a accountLimiter) allowKey(ctx context.Context, key string, window time.Duration) bool {
 	if a.primary == nil || a.limit <= 0 {
 		return true
 	}
-	sum := sha256.Sum256([]byte(domain.NormalizeEmail(email)))
-	key := "login-account:" + hex.EncodeToString(sum[:])
-	ok, err := a.primary.Allow(ctx, key, a.limit, AccountLoginWindow)
+	ok, err := a.primary.Allow(ctx, key, a.limit, window)
 	if err == nil {
 		return ok
 	}
 	if a.fallback != nil {
-		if ok, err := a.fallback.Allow(ctx, key, a.limit, AccountLoginWindow); err == nil {
+		if ok, err := a.fallback.Allow(ctx, key, a.limit, window); err == nil {
 			return ok
 		}
 	}

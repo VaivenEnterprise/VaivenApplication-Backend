@@ -49,6 +49,10 @@ fi
 cd "$WD"
 args=(-f "$CF")
 [ -n "$EF" ] && args=(--env-file "$EF" "${args[@]}")
+# Modo «dos VMs» (docs/migracion-cuenta-nueva.md): la capa que publica MongoDB y
+# Redis en la IP privada de VM1 vive como docker-compose.override.yml junto al
+# compose; con -f explícito Compose no la toma sola, así que se añade aquí.
+[ -f "$WD/docker-compose.override.yml" ] && args+=(-f "$WD/docker-compose.override.yml")
 docker compose "${args[@]}" up -d 2>&1 | tail -6
 for c in base-mongo-1 base-redis-1; do
     for _ in $(seq 1 40); do
@@ -58,6 +62,7 @@ for c in base-mongo-1 base-redis-1; do
     done
     echo "$c: ${s:-sin estado} | log=$(docker inspect -f '{{.HostConfig.LogConfig.Type}} {{.HostConfig.LogConfig.Config}}' "$c")"
 done
-curl -fsS --max-time 10 --resolve vaiven-staging.westus2.cloudapp.azure.com:8443:127.0.0.1 \
-    https://vaiven-staging.westus2.cloudapp.azure.com:8443/readyz && echo
+AZURE_HOST=${AZURE_HOST:-vaiven-staging.westus2.cloudapp.azure.com}
+curl -fsS --max-time 10 --resolve "$AZURE_HOST:8443:127.0.0.1" \
+    "https://$AZURE_HOST:8443/readyz" && echo
 echo "UPDATE_BASE_RESULT=ok"
