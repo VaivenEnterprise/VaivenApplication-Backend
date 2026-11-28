@@ -80,6 +80,10 @@ func (s *EmailService) deliver(ctx context.Context, ch EmailChallenge) (bool, er
 
 func (s *EmailService) deliveryAccount(ctx context.Context, ch EmailChallenge) (domain.User, error) {
 	if ch.Purpose == domain.PurposeEmailVerification {
+		// Rotation changes the lookup key, so a previously queued code could not be confirmed.
+		if ch.Key != emailKey(s.key, ch.Purpose, ch.UserID) {
+			return domain.User{}, domain.ErrUserNotFound
+		}
 		return s.d.Accounts.ByID(ctx, ch.UserID)
 	}
 	size := s.box.NonceSize()

@@ -263,6 +263,38 @@ func TestEmailDeliveryBoundsRetries(t *testing.T) {
 	}
 }
 
+func TestEmailDeliveryDiscardsQueuedCodesAfterKeyRotation(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	reg := e.mustRegister(t)
+	svc, store, accounts, sender, _ := testEmailService(t, e)
+	require.NoError(t, svc.RequestVerification(ctx, reg.User.ID))
+	require.NoError(t, svc.RequestPasswordReset(ctx, reg.User.Email))
+
+	deps := svc.d
+	deps.Secret = "rotated-testing-material-for-account-email"
+	rotated, err := NewEmailService(deps)
+	require.NoError(t, err)
+	sent, err := rotated.ProcessEmailJobs(ctx)
+	require.NoError(t, err)
+	require.Zero(t, sent)
+	require.Empty(t, sender.messages)
+	require.Zero(t, accounts.lookups)
+	require.Len(t, store.challenges, 2)
+	for _, ch := range store.challenges {
+		require.True(t, ch.DueAt.IsZero())
+		require.Empty(t, ch.Recipient)
+		require.Empty(t, ch.CodeDigest)
+	}
+
+	require.NoError(t, rotated.RequestVerification(ctx, reg.User.ID))
+	require.NoError(t, rotated.RequestPasswordReset(ctx, reg.User.Email))
+	sent, err = rotated.ProcessEmailJobs(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 2, sent)
+	require.Len(t, sender.messages, 2)
+}
+
 func TestRefreshCannotRotateOlderCredentialGeneration(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t)

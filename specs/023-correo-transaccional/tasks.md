@@ -42,12 +42,12 @@
   - Agente · `qa-go`. Dependencia · T005 y T005a.
   - Aceptación · pruebas verifican credenciales antiguas, nuevas y documentación del valor heredado. Plan §3.
 
-- [ ] **T006** Persistir y procesar solicitudes de correo
+- [x] **T006** Persistir y procesar solicitudes de correo
   - Archivos · `internal/auth/adapter/mongo/email_jobs.go`, `internal/auth/usecase/email_delivery.go`, `internal/auth/jobs/email_worker.go`, `internal/auth/jobs/email_worker_test.go`.
   - Agente · `dev-go`. Dependencia · T003.
   - Aceptación · ejecutar pruebas de trabajo con leases, reenvío, reintento acotado y descarte de cuentas inelegibles. Plan §3.
 
-- [ ] **T006a** Integrar puertos de desafíos y purga en baja
+- [x] **T006a** Integrar puertos de desafíos y purga en baja
   - Archivos · `internal/auth/usecase/email_ports.go`, `internal/auth/usecase/deactivate.go`, `internal/auth/adapter/mongo/email_challenge_repo.go`.
   - Agente · `dev-go`. Dependencia · T006.
   - Aceptación · la baja limpia purga los desafíos en la misma transacción, incluso con SMTP desactivado. Plan §3.
@@ -82,7 +82,7 @@
   - Agente · `dev-go`. Dependencia · T011.
   - Aceptación · cubrir errores del contrato, límites, respuesta genérica y separación entre vista privada y pública. Plan §2.
 
-- [ ] **T012** Conectar dependencias y ciclo de trabajo
+- [x] **T012** Conectar dependencias y ciclo de trabajo
   - Archivos · `cmd/api/main.go`, `internal/adapter/mongo/catalog/catalog.go`, `internal/adapter/mongo/validator.go`, `cmd/admin/enforce_validators_test.go`.
   - Agente · `dev-go`. Dependencia · T010 y T011.
   - Aceptación · arranque con SMTP desactivado y ciclo ordenado del trabajador cuando está activo. Mongo instrumenta índices y validación según catálogo. Plan §§3–4.
@@ -97,12 +97,12 @@
   - Agente · `qa-go`. Dependencia · T012.
   - Aceptación · el catálogo enumera 51 índices y MongoDB usa los índices nuevos de consulta.
 
-- [ ] **T013b** Verificar la inspección de índices desde administración
+- [x] **T013b** Verificar la inspección de índices desde administración
   - Archivos · `cmd/admin/ensurers_test.go`, `cmd/admin/indexes_integration_test.go`, `cmd/admin/indexes_command_integration_test.go`, `cmd/admin/testdata/indexes_baseline.json`.
   - Agente · `qa-go`. Dependencia · T013a.
   - Aceptación · el comando y las pruebas de índices reconocen las definiciones MongoDB efectivas.
 
-- [ ] **T014** Revisar conformidad y operación
+- [x] **T014** Revisar conformidad y operación
   - Archivos · `docs/servicios.md`, `memoria.md`, `ROADMAP.md`.
   - Agente · `revisor-constitucion`. Dependencia · T013.
   - Aceptación · registrar controles, compatibilidad, evidencias y pendientes de habilitación, con ruta de operación y custodia. Arts. VI, XI y XIII.
