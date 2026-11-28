@@ -103,6 +103,12 @@
   - Aceptación: RF-19, RF-21, RF-22, CA-13 a CA-15; recepción confirmada de A3 a A6 (solo identificador, severidad, entorno y hora); acta del simulacro con fecha, escenario, tiempos y acciones, y la siguiente fecha trimestral; cadencia real de las últimas 20 ejecuciones (meta realista ≤ 6 h con el cron de GitHub; mejora futura documentada)
   - Refs: RF-19, RF-21, RF-22
 
+- [x] **T017** [P] Pruebas de autorización con datos reales: notas de administración, estado de calificación e incidencias de un tercero
+  - Archivos: `internal/incidents/adapter/http/trust_authz_integration_test.go` (integración, MongoDB real)
+  - Agente: `qa-go` · Dueño: BE-B · Depende de: T004
+  - Aceptación: `POST /admin/incidents/{id}/notes` da 401 sin sesión y 403 a un usuario sin rol de administración, y la incidencia queda sin notas; `GET /bookings/{id}/rating-status` y `POST /bookings/{id}/incidents` dan 404 a un tercero (y a un administrador que no es parte) sin crear incidencias
+  - **Hecho (2026-11-28):** las pruebas compilan con `-tags=integration` y las ejecuta el CI (Testcontainers no arranca en el equipo local).
+
 ## Cierre
 
 - [ ] **T015** Despliegue
