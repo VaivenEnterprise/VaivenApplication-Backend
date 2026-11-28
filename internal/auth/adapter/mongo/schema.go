@@ -73,22 +73,24 @@ func UsersSchema() bson.M {
 			"_id", "email", "displayName", "status", "acceptedTermsAt", "createdAt", "updatedAt", "version",
 		},
 		"properties": bson.M{
-			"_id":             bson.M{"bsonType": "objectId"},
-			"email":           bson.M{"bsonType": "string", "minLength": 3},
-			"passwordHash":    bson.M{"bsonType": "string", "minLength": 1},
-			"displayName":     bson.M{"bsonType": "string", "minLength": 1},
-			"phone":           bson.M{"bsonType": bson.A{"string", "null"}},
-			"role":            bson.M{"bsonType": "string", "enum": bson.A{"user", "admin"}},
-			"status":          bson.M{"bsonType": "string", "enum": bson.A{"active", "deactivated"}},
-			"acceptedTermsAt": bson.M{"bsonType": "date"},
-			"ratingSum":       bson.M{"bsonType": bson.A{"int", "long"}, "minimum": 0},
-			"ratingCount":     bson.M{"bsonType": bson.A{"int", "long"}, "minimum": 0},
-			"suspendedUntil":  bson.M{"bsonType": bson.A{"date", "null"}},
-			"createdAt":       bson.M{"bsonType": "date"},
-			"updatedAt":       bson.M{"bsonType": "date"},
-			"version":         bson.M{"bsonType": bson.A{"int", "long"}, "minimum": 0},
-			"deactivatedAt":   bson.M{"bsonType": bson.A{"date", "null"}},
-			"deletionPending": bson.M{"bsonType": "bool"},
+			"_id":                  bson.M{"bsonType": "objectId"},
+			"email":                bson.M{"bsonType": "string", "minLength": 3},
+			"passwordHash":         bson.M{"bsonType": "string", "minLength": 1},
+			"displayName":          bson.M{"bsonType": "string", "minLength": 1},
+			"phone":                bson.M{"bsonType": bson.A{"string", "null"}},
+			"role":                 bson.M{"bsonType": "string", "enum": bson.A{"user", "admin"}},
+			"status":               bson.M{"bsonType": "string", "enum": bson.A{"active", "deactivated"}},
+			"acceptedTermsAt":      bson.M{"bsonType": "date"},
+			"ratingSum":            bson.M{"bsonType": bson.A{"int", "long"}, "minimum": 0},
+			"ratingCount":          bson.M{"bsonType": bson.A{"int", "long"}, "minimum": 0},
+			"suspendedUntil":       bson.M{"bsonType": bson.A{"date", "null"}},
+			"createdAt":            bson.M{"bsonType": "date"},
+			"updatedAt":            bson.M{"bsonType": "date"},
+			"version":              bson.M{"bsonType": bson.A{"int", "long"}, "minimum": 0},
+			"deactivatedAt":        bson.M{"bsonType": bson.A{"date", "null"}},
+			"deletionPending":      bson.M{"bsonType": "bool"},
+			"emailVerifiedAt":      bson.M{"bsonType": "date"},
+			"credentialGeneration": bson.M{"bsonType": bson.A{"int", "long"}, "minimum": 0},
 		},
 		"anyOf": bson.A{
 			bson.M{
@@ -111,14 +113,43 @@ func RefreshTokensSchema() bson.M {
 		"title":    "refresh_tokens",
 		"required": bson.A{"_id", "userId", "familyId", "tokenHash", "expiresAt", "createdAt"},
 		"properties": bson.M{
-			"_id":       bson.M{"bsonType": "objectId"},
-			"userId":    bson.M{"bsonType": "string", "minLength": 1},
-			"familyId":  bson.M{"bsonType": "string", "minLength": 1},
-			"tokenHash": bson.M{"bsonType": "string", "minLength": 1},
-			"expiresAt": bson.M{"bsonType": "date"},
-			"usedAt":    bson.M{"bsonType": bson.A{"date", "null"}},
-			"revokedAt": bson.M{"bsonType": bson.A{"date", "null"}},
-			"createdAt": bson.M{"bsonType": "date"},
+			"_id":                  bson.M{"bsonType": "objectId"},
+			"userId":               bson.M{"bsonType": "string", "minLength": 1},
+			"familyId":             bson.M{"bsonType": "string", "minLength": 1},
+			"tokenHash":            bson.M{"bsonType": "string", "minLength": 1},
+			"expiresAt":            bson.M{"bsonType": "date"},
+			"usedAt":               bson.M{"bsonType": bson.A{"date", "null"}},
+			"revokedAt":            bson.M{"bsonType": bson.A{"date", "null"}},
+			"credentialGeneration": bson.M{"bsonType": bson.A{"int", "long"}, "minimum": 0},
+			"createdAt":            bson.M{"bsonType": "date"},
+		},
+	}
+}
+
+// EmailChallengesSchema describes the bounded records used for issuance and delivery.
+func EmailChallengesSchema() bson.M {
+	return bson.M{
+		"bsonType": "object",
+		"title":    EmailChallengesCollection,
+		"required": bson.A{
+			"_id", "nonce", "purpose", "createdAt", "updatedAt", "expiresAt", "failures", "deliveryAttempts",
+		},
+		"properties": bson.M{
+			"_id":                  bson.M{"bsonType": "string", "minLength": 1},
+			"nonce":                bson.M{"bsonType": "string", "minLength": 1},
+			"purpose":              bson.M{"enum": bson.A{"email_verification", "password_reset"}},
+			"userId":               bson.M{"bsonType": "string", "minLength": 1},
+			"recipient":            bson.M{"bsonType": "binData"},
+			"codeDigest":           bson.M{"bsonType": "binData"},
+			"emailBinding":         bson.M{"bsonType": "binData"},
+			"credentialGeneration": bson.M{"bsonType": bson.A{"int", "long"}, "minimum": 0},
+			"createdAt":            bson.M{"bsonType": "date"},
+			"updatedAt":            bson.M{"bsonType": "date"},
+			"expiresAt":            bson.M{"bsonType": "date"},
+			"dueAt":                bson.M{"bsonType": "date"},
+			"consumedAt":           bson.M{"bsonType": "date"},
+			"failures":             bson.M{"bsonType": bson.A{"int", "long"}, "minimum": 0},
+			"deliveryAttempts":     bson.M{"bsonType": bson.A{"int", "long"}, "minimum": 0},
 		},
 	}
 }
@@ -144,10 +175,11 @@ func collectionSchemas() []struct {
 	}{
 		{UsersCollection, UsersSchema()},
 		{RefreshTokensCollection, RefreshTokensSchema()},
+		{EmailChallengesCollection, EmailChallengesSchema()},
 	}
 }
 
-// EnsureSchemas aplica el validador $jsonSchema a users y refresh_tokens con
+// EnsureSchemas aplica los validadores $jsonSchema del módulo auth con
 // adaptermongo.EnsureValidator. Es idempotente: si la colección no existe la
 // crea con el validador; si existe, lo reemplaza con collMod.
 //

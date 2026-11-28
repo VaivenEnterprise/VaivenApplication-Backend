@@ -21,7 +21,7 @@ type fakeUsers struct {
 	byID           map[string]domain.User
 	next           int
 	failAll        error // si no es nil, todas las operaciones fallan
-	failUpdateHash error // solo UpdatePasswordHash falla
+	failUpdateHash error // solo SwapPasswordHash falla
 	failLock       error // solo LockActive falla
 	failPending    error // ListPending y ClearIfDone fallan
 	pending        map[string]bool
@@ -100,23 +100,23 @@ func (f *fakeUsers) UpdateProfile(_ context.Context, id string, p ProfileChanges
 	return u, nil
 }
 
-func (f *fakeUsers) UpdatePasswordHash(_ context.Context, id, hash string, now time.Time) error {
+func (f *fakeUsers) SwapPasswordHash(_ context.Context, id, currentHash, newHash string, now time.Time) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.failAll != nil {
-		return f.failAll
+		return false, f.failAll
 	}
 	if f.failUpdateHash != nil {
-		return f.failUpdateHash
+		return false, f.failUpdateHash
 	}
 	u, ok := f.byID[id]
-	if !ok || !u.IsActive() {
-		return domain.ErrUserNotFound
+	if !ok || !u.IsActive() || u.PasswordHash != currentHash {
+		return false, nil
 	}
-	u.PasswordHash, u.UpdatedAt = hash, now
+	u.PasswordHash, u.UpdatedAt = newHash, now
 	u.Version++
 	f.byID[id] = u
-	return nil
+	return true, nil
 }
 
 func (f *fakeUsers) LockActive(_ context.Context, id string) (bool, error) {
@@ -325,7 +325,7 @@ func (h *fakeHasher) Verify(ctx context.Context, pw, encoded string) (bool, erro
 // fakeAccess emite tokens de acceso legibles.
 type fakeAccess struct{ fail error }
 
-func (a fakeAccess) IssueSession(userID, role, _ string) (string, error) {
+func (a fakeAccess) IssueSessionForGeneration(userID, role, _ string, _ int64) (string, error) {
 	if a.fail != nil {
 		return "", a.fail
 	}

@@ -92,6 +92,8 @@ Prioridad: **P0** = sin esto no hay app · **P1** = esperado · **P2** = recorta
 | L001 | Landing: base y páginas legales | Sitio estático, privacidad, términos, eliminación de cuenta, publicación gratuita | MO-B | P0 | — | 2–5 nov |
 | L002 | Landing: página principal | Información de la app, cómo funciona, FAQ, botón a Google Play | MO-B | P1 | L001 | 9–16 nov |
 
+**Ampliación del backend aprobada el 28 de noviembre de 2026.** La [spec 023](specs/023-correo-transaccional/spec.md) agrega confirmación de correo desde una sesión y recuperación de contraseña por correo. El alta conserva POL-12. Dueño propuesto BE-A y coordinación con MO-A. Habilitación de SMTP por entorno y fecha de despliegue pendientes.
+
 **Regla de cierre (todas las specs desde la 002):** una spec está terminada solo cuando su última tarea pasa. Backend: «Despliegue» (al fusionar en `develop` el workflow `deploy-staging.yml` despliega staging solo; `@devops-mcp` verifica los endpoints por HTTPS, o despliega con `scripts/deploy.sh staging --allow-unmerged` antes de fusionar). Landing: «Despliegue» en Render (static site). Móvil: «Verificación en Expo Go» (`@probador-expo` recorre los criterios de aceptación contra el staging ya desplegado). Backend 013 y móvil 013 (producción y Google Play) siguen su propio proceso. La spec siguiente no empieza hasta que la anterior esté cerrada.
 
 Las dependencias "parciales" se resuelven con **puertos vacíos** (§4) y contratos publicados el primer día de cada spec.
@@ -199,7 +201,7 @@ El PDF dice que importes y plazos se fijan en las políticas del servicio. Estos
 
 - Más IA o ML que la spec 014 (sugerencia por foto y asistente de proyectos) y las recomendaciones (spec 015): redes neuronales propias, embeddings externos, entrenamiento en línea, IA en el chat entre personas. La IA y el ML **no** van en la 1.0; entran como v1.1.
 - Páginas con servicios o cuentas en la web: la **landing** es solo informativa (no hay registro, ni inicio de sesión, ni panel web). Sin App Store en esta versión.
-- Verificación de correo, recuperación de contraseña, inicio de sesión social.
+- Inicio de sesión social. La confirmación de correo y la recuperación de contraseña se incorporan mediante la spec 023.
 - Pasarela de pagos, cobros automáticos, seguros, depósitos y garantías.
 - Panel de administración visual: la administración se hace con endpoints y con `go run ./cmd/admin create-admin` (correo y contraseña por la entrada estándar).
 - Apelaciones, escalamiento y etapas extra de incidencias.

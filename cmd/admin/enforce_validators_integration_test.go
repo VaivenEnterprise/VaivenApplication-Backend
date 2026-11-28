@@ -52,8 +52,8 @@ func isValidationFailure(err error) bool {
 	return errors.As(err, &we) && we.HasErrorCode(121)
 }
 
-// Spec 021, T030 (CA-14, despliegue seguro): el arranque de la API deja todo
-// tolerante y NO endurece; `enforce-validators` es el único camino a estricto y
+// Spec 021, T030 (CA-14, despliegue seguro): el arranque de la API deja los
+// esquemas que admiten null en modo tolerante; `enforce-validators` los endurece y
 // se niega con null; ya estricto, un reinicio no lo afloja; una escritura con
 // null recibe el código 121 en users, items y el resto; y se puede volver atrás.
 func TestIntegrationEnforceValidatorsLifecycle(t *testing.T) {
@@ -62,19 +62,25 @@ func TestIntegrationEnforceValidatorsLifecycle(t *testing.T) {
 	db := client.Database(fmt.Sprintf("enforce_%d", time.Now().UnixNano()))
 	t.Cleanup(func() { _ = db.Drop(context.Background()) })
 	total := len(allValidatorSpecs())
-
-	// 1. Arranque (despliegue A): todo tolerante; un null entra.
-	startupValidators(t, db)
-	if got := states(t, db); got[adaptermongo.StrictnessTolerant] != total {
-		t.Fatalf("tras el arranque = %v; todo debe quedar tolerante", got)
+	// auth_email_challenges usa el mismo esquema en ambos modos, pues sus
+	// campos opcionales se omiten y ninguno admite null desde su creación.
+	const alwaysStrict = 1
+	requireTolerantDefaults := func(step string) {
+		t.Helper()
+		got := states(t, db)
+		if got[adaptermongo.StrictnessStrict] != alwaysStrict || got[adaptermongo.StrictnessTolerant] != total-alwaysStrict {
+			t.Fatalf("%s: validadores = %v, esperaba %d estricto y %d tolerantes", step, got, alwaysStrict, total-alwaysStrict)
+		}
 	}
+
+	// 1. Arranque (despliegue A): ratings admite null.
+	startupValidators(t, db)
+	requireTolerantDefaults("tras el arranque")
 	if _, err := db.Collection("ratings").InsertOne(ctx, bson.M{"score": 4, "comment": nil}); err != nil {
 		t.Fatalf("tolerante: un null debe entrar: %v", err)
 	}
 	startupValidators(t, db) // reiniciar no endurece
-	if got := states(t, db); got[adaptermongo.StrictnessTolerant] != total {
-		t.Fatalf("un reinicio no debe endurecer: %v", got)
-	}
+	requireTolerantDefaults("tras reiniciar")
 
 	tool := dbValidatorTool{dbNullSource: dbNullSource{db: db}, db: db}
 	run := func(args ...string) (int, string) {
@@ -89,17 +95,16 @@ func TestIntegrationEnforceValidatorsLifecycle(t *testing.T) {
 	if code, out := run("--apply"); code != enforceRefused {
 		t.Fatalf("con null debe negarse: %d\n%s", code, out)
 	}
-	if got := states(t, db); got[adaptermongo.StrictnessTolerant] != total {
-		t.Fatalf("negarse no debe cambiar nada: %v", got)
-	}
+	requireTolerantDefaults("tras rechazar el cambio")
 
 	// 3. Migrado (se quita el null), dry-run no cambia y --apply endurece.
 	if _, err := db.Collection("ratings").DeleteMany(ctx, bson.D{}); err != nil {
 		t.Fatal(err)
 	}
-	if code, out := run(); code != enforceOK || states(t, db)[adaptermongo.StrictnessStrict] != 0 {
+	if code, out := run(); code != enforceOK {
 		t.Fatalf("dry-run: %d\n%s", code, out)
 	}
+	requireTolerantDefaults("tras dry-run")
 	if code, out := run("--apply"); code != enforceOK {
 		t.Fatalf("--apply: %d\n%s", code, out)
 	}
@@ -167,7 +172,5 @@ func TestIntegrationEnforceValidatorsLifecycle(t *testing.T) {
 	if code, out := run("--apply", "--tolerant"); code != enforceOK {
 		t.Fatalf("--tolerant: %d\n%s", code, out)
 	}
-	if got := states(t, db); got[adaptermongo.StrictnessTolerant] != total {
-		t.Fatalf("tras volver = %v", got)
-	}
+	requireTolerantDefaults("tras volver a tolerante")
 }

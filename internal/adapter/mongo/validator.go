@@ -288,8 +288,8 @@ func EnsureOptionalFieldValidators(ctx context.Context, db *drv.Database, action
 // campo opcional sin valor no existe en el documento. No exige ningún campo ni
 // cierra el documento (sin additionalProperties: false), para que una spec
 // nueva pueda agregar campos sin migrar el validador antes de desplegar. Las
-// colecciones de users, refresh_tokens e items tienen su propio esquema
-// (módulos auth e items).
+// colecciones users, refresh_tokens, auth_email_challenges e items tienen su
+// propio esquema en los módulos auth e items.
 //
 // Los nombres de colección se repiten aquí como texto porque este paquete no
 // puede importar a los módulos (ellos lo importan a él); una prueba externa

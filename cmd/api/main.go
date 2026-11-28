@@ -32,6 +32,7 @@ import (
 	authimages "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/adapter/imagedestroyer"
 	authmongo "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/adapter/mongo"
 	authnotices "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/adapter/notices"
+	authsmtp "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/adapter/smtp"
 	authdomain "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/domain"
 	authjobs "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/jobs"
 	authusecase "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/usecase"
@@ -177,6 +178,7 @@ func run() error {
 	}
 	userRepo := authmongo.NewUserRepo(db)
 	refreshRepo := authmongo.NewRefreshRepo(db)
+	emailRepo := authmongo.NewEmailChallengeRepo(db)
 	// Bandeja de salida de la baja de cuenta (spec 021): sus índices se crean
 	// junto con los demás.
 	deletionJobsRepo := authmongo.NewDeletionJobs(db)
@@ -201,7 +203,7 @@ func run() error {
 	// Eventos de las recomendaciones (spec 015, T003): sus índices se crean aunque
 	// RECO_ENABLED esté apagado, por la misma razón.
 	recoInteractionsRepo := recomongo.NewInteractionRepo(db)
-	if err := adaptermongo.EnsureAll(ctx, userRepo, refreshRepo, deletionJobsRepo, itemRepo, searchmongo.NewIndexes(db), bookingRepo, convRepo, msgRepo, paymentsRepo,
+	if err := adaptermongo.EnsureAll(ctx, userRepo, refreshRepo, emailRepo, deletionJobsRepo, itemRepo, searchmongo.NewIndexes(db), bookingRepo, convRepo, msgRepo, paymentsRepo,
 		ratingsRepo, incidentsRepo, sanctionsRepo, notificationsRepo, pushTokensRepo, reportsRepo, aiUsageRepo, aiConversationsRepo, recoInteractionsRepo); err != nil {
 		return fmt.Errorf("no se pudieron crear los índices: %w", err)
 	}
@@ -273,7 +275,7 @@ func run() error {
 
 	// Reservas reales (spec 007, RF-14): impiden dar de baja una cuenta (003)
 	// o eliminar un objeto (005) con reservas aceptadas o en curso.
-	authModule, authSvc, err := newAuthModule(cfg, log, userRepo, refreshRepo, limiter, bookingsmongo.NewUserActivity(db), revocations, deletion)
+	authModule, authSvc, emailSvc, err := newAuthModule(cfg, log, userRepo, refreshRepo, emailRepo, limiter, bookingsmongo.NewUserActivity(db), revocations, deletion)
 	if err != nil {
 		return err
 	}
@@ -467,6 +469,13 @@ func run() error {
 		authjobs.RunDeletionWorker(ctx, authSvc, nil, log)
 		close(deletionDone)
 	}()
+	emailDone := make(chan struct{})
+	go func() {
+		defer close(emailDone)
+		if emailSvc != nil {
+			authjobs.RunEmailWorker(ctx, emailSvc, nil, log)
+		}
+	}()
 	// Devoluciones tardías cada 5 min (plan 009 P-05); termina con ctx.
 	lateDone := make(chan struct{})
 	go func() {
@@ -564,6 +573,7 @@ func run() error {
 	}
 	<-expirerDone // la tarea termina con ctx; se espera antes de cerrar MongoDB
 	<-deletionDone
+	<-emailDone
 	<-lateDone
 	<-pushDone
 	log.Info("servidor detenido")
@@ -582,53 +592,78 @@ type accountDeletion struct {
 
 // newAuthModule arma el módulo de la spec 003: argon2id, JWT, casos de uso y
 // rutas, con el límite de register, login y refresh sobre el limitador común.
-// Devuelve también el servicio, que reanuda las bajas pendientes en segundo plano.
-func newAuthModule(cfg config.Config, log *slog.Logger, users *authmongo.UserRepo, refresh *authmongo.RefreshRepo, limiter ratelimit.Limiter, bookings authusecase.ActiveBookingChecker, revocations revocation.Store, deletion accountDeletion) (*authhttp.Module, *authusecase.Service, error) {
+// Devuelve también los servicios que procesan bajas y correo en segundo plano.
+func newAuthModule(cfg config.Config, log *slog.Logger, users *authmongo.UserRepo, refresh *authmongo.RefreshRepo, emailRepo *authmongo.EmailChallengeRepo, limiter ratelimit.Limiter, bookings authusecase.ActiveBookingChecker, revocations revocation.Store, deletion accountDeletion) (*authhttp.Module, *authusecase.Service, *authusecase.EmailService, error) {
 	jwt, err := security.NewJWT(cfg.Auth.AccessSecret.Reveal(), cfg.Auth.AccessTTL)
 	if err != nil {
-		return nil, nil, fmt.Errorf("no se pudo configurar JWT: %w", err)
+		return nil, nil, nil, fmt.Errorf("no se pudo configurar JWT: %w", err)
 	}
 	// argon2id con presupuesto de memoria y espera acotada; el señuelo del
 	// login se calcula aquí, al arrancar (P-01, A-07).
 	hasher, err := security.NewHasher(security.DefaultMemoryBudgetKiB, security.DefaultMaxWait)
 	if err != nil {
-		return nil, nil, fmt.Errorf("no se pudo preparar argon2id: %w", err)
+		return nil, nil, nil, fmt.Errorf("no se pudo preparar argon2id: %w", err)
 	}
 	svc, err := authusecase.NewService(authusecase.Deps{
-		Users:       users,
-		Refresh:     refresh,
-		Hasher:      hasher,
-		Access:      jwt,
-		NewRefresh:  security.NewRefreshToken,
-		HashRefresh: security.HashToken,
-		RefreshTTL:  cfg.Auth.RefreshTTL,
-		Bookings:    bookings,
-		Revocations: revocations,
-		Events:      authhttp.SlogEvents{Log: log},
-		Tx:          deletion.Tx,
-		Erasers:     deletion.Erasers,
-		Jobs:        deletion.Jobs,
-		Pending:     deletion.Pending,
-		Images:      deletion.Images,
-		Notices:     deletion.Notices,
+		Users:        users,
+		Refresh:      refresh,
+		Hasher:       hasher,
+		Access:       jwt,
+		NewRefresh:   security.NewRefreshToken,
+		HashRefresh:  security.HashToken,
+		RefreshTTL:   cfg.Auth.RefreshTTL,
+		Bookings:     bookings,
+		Revocations:  revocations,
+		Events:       authhttp.SlogEvents{Log: log},
+		Tx:           deletion.Tx,
+		Erasers:      deletion.Erasers,
+		Jobs:         deletion.Jobs,
+		Pending:      deletion.Pending,
+		Images:       deletion.Images,
+		Notices:      deletion.Notices,
+		EmailErasure: authusecase.NewEmailErasure(emailRepo, cfg.SMTP.ChallengeSecret.Reveal()),
 	})
 	if err != nil {
-		return nil, nil, fmt.Errorf("no se pudo crear el servicio de auth: %w", err)
+		return nil, nil, nil, fmt.Errorf("no se pudo crear el servicio de auth: %w", err)
 	}
-	mod, err := authhttp.NewModule(authhttp.ModuleDeps{
-		Service:           svc,
-		Tokens:            jwt,
-		Log:               log,
-		Limiter:           limiter,
-		LimiterFallback:   redis.NewMemoryLimiter(),
-		LimitPerMinute:    cfg.Auth.RateLimitPerMin,
-		AccountLoginLimit: cfg.Auth.LoginAttemptsPerAccount,
-		Revocations:       revocations,
+	httpDeps := authhttp.ModuleDeps{
+		Service:              svc,
+		Tokens:               jwt,
+		Log:                  log,
+		Limiter:              limiter,
+		LimiterFallback:      redis.NewMemoryLimiter(),
+		LimitPerMinute:       cfg.Auth.RateLimitPerMin,
+		AccountLoginLimit:    cfg.Auth.LoginAttemptsPerAccount,
+		Revocations:          revocations,
+		CredentialGeneration: users.CurrentCredentialGeneration,
+	}
+	var emailSvc *authusecase.EmailService
+	if cfg.SMTP.Enabled {
+		emailSvc, err = newAuthEmailService(cfg.SMTP, authusecase.EmailDeps{
+			Challenges: emailRepo, Accounts: users, Refresh: refresh, Hasher: hasher, Tx: deletion.Tx,
+		})
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		httpDeps.Email = emailSvc
+	}
+	mod, err := authhttp.NewModule(httpDeps)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return mod, svc, emailSvc, nil
+}
+
+func newAuthEmailService(cfg config.SMTP, deps authusecase.EmailDeps) (*authusecase.EmailService, error) {
+	sender, err := authsmtp.New(authsmtp.Config{
+		Host: cfg.Host, Port: cfg.Port, TLSMode: cfg.TLSMode, From: cfg.From,
+		Username: cfg.Username.Reveal(), Password: cfg.Password.Reveal(), Timeout: cfg.Timeout,
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, fmt.Errorf("no se pudo configurar el relay SMTP: %w", err)
 	}
-	return mod, svc, nil
+	deps.Sender, deps.Secret = sender, cfg.ChallengeSecret.Reveal()
+	return authusecase.NewEmailService(deps)
 }
 
 // newImageDestroyer arma el borrado de fotos de la baja de cuenta (spec 021,

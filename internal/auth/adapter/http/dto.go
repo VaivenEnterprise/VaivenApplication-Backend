@@ -41,6 +41,20 @@ type deleteMeRequest struct {
 	Password string `json:"password" validate:"required,max=72"`
 }
 
+type emailCodeRequest struct {
+	Code string `json:"code"`
+}
+
+type passwordResetRequest struct {
+	Email string `json:"email" validate:"required,max=254"`
+}
+
+type confirmPasswordResetRequest struct {
+	Email       string `json:"email" validate:"required,max=254"`
+	Code        string `json:"code"`
+	NewPassword string `json:"newPassword" validate:"required,max=72"`
+}
+
 // updateMeRequest distingue "phone" ausente (no cambia) de null (lo borra).
 type updateMeRequest struct {
 	DisplayName *string         `json:"displayName" validate:"omitempty,max=80"`
@@ -65,26 +79,28 @@ func (r updateMeRequest) changes() (usecase.ProfileChanges, error) {
 
 // Respuestas (api/openapi.yaml: User, PublicUser, Tokens, AuthResult).
 type userResponse struct {
-	ID            string    `json:"id"`
-	Email         string    `json:"email"`
-	DisplayName   string    `json:"displayName"`
-	Phone         *string   `json:"phone"`
-	Role          string    `json:"role"`
-	RatingAverage *float64  `json:"ratingAverage"`
-	RatingCount   int64     `json:"ratingCount"`
-	CreatedAt     time.Time `json:"createdAt"`
+	ID              string     `json:"id"`
+	Email           string     `json:"email"`
+	DisplayName     string     `json:"displayName"`
+	Phone           *string    `json:"phone"`
+	Role            string     `json:"role"`
+	RatingAverage   *float64   `json:"ratingAverage"`
+	RatingCount     int64      `json:"ratingCount"`
+	CreatedAt       time.Time  `json:"createdAt"`
+	EmailVerifiedAt *time.Time `json:"emailVerifiedAt,omitempty"`
 }
 
 func toUserResponse(u domain.User) userResponse {
 	return userResponse{
-		ID:            u.ID,
-		Email:         u.Email,
-		DisplayName:   u.DisplayName,
-		Phone:         u.Phone,
-		Role:          string(u.Role),
-		RatingAverage: u.RatingAverage(),
-		RatingCount:   u.RatingCount,
-		CreatedAt:     u.CreatedAt.UTC(),
+		ID:              u.ID,
+		Email:           u.Email,
+		DisplayName:     u.DisplayName,
+		Phone:           u.Phone,
+		Role:            string(u.Role),
+		RatingAverage:   u.RatingAverage(),
+		RatingCount:     u.RatingCount,
+		CreatedAt:       u.CreatedAt.UTC(),
+		EmailVerifiedAt: u.EmailVerifiedAt,
 	}
 }
 
