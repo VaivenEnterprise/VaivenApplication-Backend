@@ -13,7 +13,12 @@
 #                   persona con scripts/deploy-production.sh desde Cloud Shell, que
 #                   antes comprueba que el commit ya está en origin/main (spec 013, T010)
 #   API_PORT        8443 en staging, 443 en production (se valida)
-#   AZURE_HOST      nombre DNS del certificado (vaiven-staging.westus2.cloudapp.azure.com)
+#   AZURE_HOST      nombre DNS del certificado (vaiven-staging.westus2.cloudapp.azure.com;
+#                   en el modo dos VMs, el nombre del balanceador público)
+#   ROLE            data (por omisión) | app. Modo «dos VMs» (docs/migracion-cuenta-nueva.md):
+#                   data = VM1, con MongoDB y Redis locales y certbot; app = VM2, solo API:
+#                   crea las redes de Compose vacías (no hay bases locales) y NO emite ni
+#                   renueva certificados: los recibe de VM1 (deploy/ha/vm1-push.sh)
 #   TAG             (deploy) commit corto; la imagen queda como vaiven-api:<TAG>
 #   PULL_IMAGE      (deploy, opcional) referencia del registro, p. ej.
 #                   ghcr.io/vaivenenterprise/vaiven-api:<TAG>; sin ella la imagen
@@ -36,6 +41,7 @@ MODE=${MODE:-deploy}
 ENV_NAME=${ENV_NAME:-staging}
 API_PORT=${API_PORT:-8443}
 AZURE_HOST=${AZURE_HOST:-vaiven-staging.westus2.cloudapp.azure.com}
+ROLE=${ROLE:-data}
 REMOTE_DIR=/opt/vaiven/$ENV_NAME
 RESULT=failed
 
@@ -57,9 +63,19 @@ case "$ENV_NAME:$API_PORT" in
     staging:8443 | production:443) ;;
     *) log "entorno o puerto inválido: $ENV_NAME:$API_PORT (staging:8443 o production:443)"; exit 1 ;;
 esac
+case "$ROLE" in data|app) ;; *) log "ROLE inválido: $ROLE (data o app)"; exit 1 ;; esac
 [ -f "$REMOTE_DIR/.env" ] || { log "falta $REMOTE_DIR/.env (ver deploy/.env.example)"; exit 1; }
 
+# VM2 (ROLE=app) no tiene bases locales: la API se une a una red externa que aquí
+# queda vacía (la conexión a MongoDB y Redis va por la IP privada de VM1 en .env).
+ensure_app_network() {
+    local net=base_vaiven-net
+    if [ "$ENV_NAME" = production ]; then net=vaiven-production-net; fi
+    docker network inspect "$net" >/dev/null 2>&1 || docker network create "$net" >/dev/null
+}
+
 compose_up() {
+    if [ "$ROLE" = app ]; then ensure_app_network; fi
     (cd "$REMOTE_DIR" && VAIVEN_ENV="$ENV_NAME" API_IMAGE_TAG="$1" API_PORT="$API_PORT" \
         docker compose up -d --remove-orphans api)
 }
@@ -126,13 +142,18 @@ if [ -n "${COMPOSE_B64:-}" ]; then
     install -m 0644 -o deploy -g deploy "$REMOTE_DIR/docker-compose.yml.new" "$REMOTE_DIR/docker-compose.yml"
     rm -f "$REMOTE_DIR/docker-compose.yml.new"
 fi
-if [ -n "${HOOK_B64:-}" ]; then
+if [ -n "${HOOK_B64:-}" ] && [ "$ROLE" = data ]; then
     hook=/etc/letsencrypt/renewal-hooks/deploy/vaiven-api.sh
     install -d -m 0755 "$(dirname "$hook")"
     printf '%s' "$HOOK_B64" | base64 -d >"$hook.new"
     install -m 0755 "$hook.new" "$hook"
     rm -f "$hook.new"
     [ -f /opt/vaiven/certs/privkey.pem ] || AZURE_HOST="$AZURE_HOST" "$hook"
+fi
+
+if [ "$ROLE" = app ] && [ ! -f /opt/vaiven/certs/privkey.pem ]; then
+    log "falta /opt/vaiven/certs: VM1 debe enviarlo antes (deploy/ha/vm1-push.sh cert)"
+    exit 1
 fi
 
 # 3. current-tag / previous-tag (no se pisa previous-tag al repetir el mismo commit).
