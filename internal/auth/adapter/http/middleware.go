@@ -22,6 +22,9 @@ type RevocationChecker interface {
 	IsAccessRevoked(ctx context.Context, a revocation.Access) (bool, error)
 }
 
+// CredentialGenerationChecker verifies the current credential generation in the account store.
+type CredentialGenerationChecker func(ctx context.Context, userID string, generation int64) (bool, error)
+
 // errRevocationUnavailable es el 503 cuando no se puede saber si el token fue
 // revocado: la ruta protegida FALLA CERRADA (spec 018, C-12).
 // revocationTimeout acota la consulta: con Redis caído se responde 503 rápido
@@ -50,6 +53,10 @@ func Authenticate(tokens TokenParser) func(http.Handler) http.Handler {
 // haya vencido, y si el almacén de revocaciones no responde la ruta responde
 // 503 en lugar de aceptar el token. revoked nil no consulta nada.
 func AuthenticateWith(tokens TokenParser, revoked RevocationChecker, log *slog.Logger) func(http.Handler) http.Handler {
+	return authenticateWithGeneration(tokens, revoked, nil, log)
+}
+
+func authenticateWithGeneration(tokens TokenParser, revoked RevocationChecker, generation CredentialGenerationChecker, log *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
@@ -74,6 +81,21 @@ func AuthenticateWith(tokens TokenParser, revoked RevocationChecker, log *slog.L
 					return
 				}
 				if isRevoked {
+					middleware.LogSecurityEvent(r.Context(), log, "auth.revoked_token_used", "denied", "medium", "auth", "user:"+c.UserID)
+					respond.Error(w, r, domain.ErrInvalidSession)
+					return
+				}
+			}
+			if generation != nil {
+				qctx, cancel := context.WithTimeout(r.Context(), revocationTimeout)
+				current, err := generation(qctx, c.UserID, c.CredentialGeneration)
+				cancel()
+				if err != nil {
+					middleware.LogSecurityEvent(r.Context(), log, "auth.revocation_unavailable", "blocked", "high", "auth", "user:"+c.UserID)
+					respond.Error(w, r, errRevocationUnavailable)
+					return
+				}
+				if !current {
 					middleware.LogSecurityEvent(r.Context(), log, "auth.revoked_token_used", "denied", "medium", "auth", "user:"+c.UserID)
 					respond.Error(w, r, domain.ErrInvalidSession)
 					return

@@ -208,7 +208,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Build API image (not pushed)
-        run: docker build --platform linux/amd64 --build-arg "APP_VERSION=${GITHUB_SHA::7}" -t vaiven-api:ci .
+        env:
+          IMAGE_PLATFORM: ${{ vars.IMAGE_PLATFORM || 'linux/amd64' }}
+        run: docker build --platform "$IMAGE_PLATFORM" --build-arg "APP_VERSION=${GITHUB_SHA::7}" -t vaiven-api:ci .
       - name: Scan image (critical and high with fix)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:

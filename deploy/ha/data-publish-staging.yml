@@ -1,0 +1,15 @@
+# Capa de VM1 en el modo «dos VMs» (docs/migracion-cuenta-nueva.md): publica
+# MongoDB y Redis de STAGING solo en la IP PRIVADA de VM1 para que la API de VM2
+# los alcance por la VNet. Nunca en 0.0.0.0: la IP viene de VM1_PRIVATE_IP, y el
+# NSG (infra/modules/ha-network.bicep) solo deja entrar a VM2. La autenticación
+# (usuario, contraseña, keyFile) es la misma de deploy/base/docker-compose.yml.
+#
+#   VM1_PRIVATE_IP=10.20.1.10 docker compose --env-file /opt/vaiven/.env \
+#     -f deploy/base/docker-compose.yml -f deploy/ha/data-publish-staging.yml up -d
+services:
+  mongo:
+    ports:
+      - "${VM1_PRIVATE_IP:?falta VM1_PRIVATE_IP}:27017:27017"
+  redis:
+    ports:
+      - "${VM1_PRIVATE_IP:?falta VM1_PRIVATE_IP}:6379:6379"

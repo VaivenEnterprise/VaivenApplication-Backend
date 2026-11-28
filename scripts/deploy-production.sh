@@ -15,7 +15,8 @@
 #     commit y los ejecuta en la VM con `az vm run-command invoke`.
 #   - Nunca lee ni imprime /opt/vaiven/production/.env.
 #
-# Variables opcionales: RG (rg-vaiven), VM (vm-vaiven),
+# Variables opcionales: RG (rg-vaiven), VM (vm-vaiven), VMS (lista de VMs: la de
+# datos primero; sustituye a VM en el modo de dos VMs),
 # AZURE_HOST (vaiven-staging.westus2.cloudapp.azure.com).
 set -euo pipefail
 
@@ -62,23 +63,32 @@ done
 grep -q 'production:443' "$work/remote-deploy.sh" ||
     die "deploy/remote-deploy.sh de $ref no admite production (requiere spec 013 T010)"
 
-{
-    # Primera línea: shebang de bash (Run Command corre el archivo directamente).
-    echo '#!/usr/bin/env bash'
-    printf 'export MODE=%q ENV_NAME=production API_PORT=443 AZURE_HOST=%q TAG=%q\n' \
-        "$mode" "$AZURE_HOST" "$tag"
-    printf 'export COMPOSE_B64=%q\n' "$(base64 -w0 "$work/docker-compose.yml")"
-    cat "$work/remote-deploy.sh"
-} >"$work/payload.sh"
+# Modo «dos VMs» (docs/migracion-cuenta-nueva.md): VMS lista las VMs separadas por
+# espacio, la de datos (VM1) primero y las de solo API después; se despliegan una a
+# una (el balanceador saca del grupo la que no responde /healthz). Por omisión, una
+# sola VM como siempre.
+VMS=${VMS:-$VM}
+role=data
+for vm in $VMS; do
+    {
+        # Primera línea: shebang de bash (Run Command corre el archivo directamente).
+        echo '#!/usr/bin/env bash'
+        printf 'export MODE=%q ENV_NAME=production API_PORT=443 AZURE_HOST=%q TAG=%q ROLE=%q\n' \
+            "$mode" "$AZURE_HOST" "$tag" "$role"
+        printf 'export COMPOSE_B64=%q\n' "$(base64 -w0 "$work/docker-compose.yml")"
+        cat "$work/remote-deploy.sh"
+    } >"$work/payload.sh"
 
-echo "Ejecutando en $VM ($mode${tag:+ vaiven-api:$tag})..."
-out=$(az vm run-command invoke -g "$RG" -n "$VM" --command-id RunShellScript \
-    --scripts "@$work/payload.sh" --query "value[0].message" -o tsv)
-printf '%s\n' "$out"
+    echo "Ejecutando en $vm ($role, $mode${tag:+ vaiven-api:$tag})..."
+    out=$(az vm run-command invoke -g "$RG" -n "$vm" --command-id RunShellScript \
+        --scripts "@$work/payload.sh" --query "value[0].message" -o tsv)
+    printf '%s\n' "$out"
 
-result=$(printf '%s\n' "$out" | sed -n 's/^VAIVEN_DEPLOY_RESULT=//p' | tail -1)
-case "$result" in
-    deployed | rolled_back) echo "Resultado: $result" ;;
-    *) die "resultado: ${result:-desconocido}" ;;
-esac
-[ "$result" = deployed ] || [ "$mode" = rollback ] || exit 1
+    result=$(printf '%s\n' "$out" | sed -n 's/^VAIVEN_DEPLOY_RESULT=//p' | tail -1)
+    case "$result" in
+        deployed | rolled_back) echo "Resultado en $vm: $result" ;;
+        *) die "resultado en $vm: ${result:-desconocido}" ;;
+    esac
+    [ "$result" = deployed ] || [ "$mode" = rollback ] || exit 1
+    role=app
+done

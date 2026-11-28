@@ -85,7 +85,8 @@ func TestIntegrationEnsureSchemasFreshDB(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EnsureSchemas (1): %v", err)
 	}
-	if !slices.Equal(first.Created, []string{UsersCollection, RefreshTokensCollection}) || len(first.Updated) != 0 || len(first.Skipped) != 0 {
+	if !slices.Equal(first.Created, []string{UsersCollection, RefreshTokensCollection, EmailChallengesCollection}) ||
+		len(first.Updated) != 0 || len(first.Skipped) != 0 {
 		t.Errorf("primera vez = %+v", first)
 	}
 	// Segunda vez: idempotente, reemplaza el validador con collMod.
@@ -96,7 +97,7 @@ func TestIntegrationEnsureSchemasFreshDB(t *testing.T) {
 	// La segunda vez el validador ya es el esperado: no se ejecuta collMod
 	// (que el usuario de la app no puede ejecutar en staging).
 	if len(second.Created) != 0 || len(second.Updated) != 0 || len(second.Skipped) != 0 ||
-		!slices.Equal(second.Unchanged, []string{UsersCollection, RefreshTokensCollection}) {
+		!slices.Equal(second.Unchanged, []string{UsersCollection, RefreshTokensCollection, EmailChallengesCollection}) {
 		t.Errorf("segunda vez = %+v", second)
 	}
 	// Un validador distinto (versión anterior del esquema) se reemplaza.
@@ -112,11 +113,13 @@ func TestIntegrationEnsureSchemasFreshDB(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EnsureSchemas (3): %v", err)
 	}
-	if !slices.Equal(third.Updated, []string{UsersCollection}) || !slices.Equal(third.Unchanged, []string{RefreshTokensCollection}) {
+	if !slices.Equal(third.Updated, []string{UsersCollection}) ||
+		!slices.Equal(third.Unchanged, []string{RefreshTokensCollection, EmailChallengesCollection}) {
 		t.Errorf("con un validador viejo = %+v", third)
 	}
 	assertValidated(t, db, UsersCollection, "users")
 	assertValidated(t, db, RefreshTokensCollection, "refresh_tokens")
+	assertValidated(t, db, EmailChallengesCollection, EmailChallengesCollection)
 
 	// Casos inválidos rechazados con el código 121.
 	users := db.Collection(UsersCollection)
@@ -180,7 +183,8 @@ func TestIntegrationEnsureSchemasLegacyCollections(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EnsureSchemas: %v", err)
 	}
-	if len(res.Created) != 0 || !slices.Equal(res.Updated, []string{UsersCollection, RefreshTokensCollection}) || len(res.Skipped) != 0 {
+	if !slices.Equal(res.Created, []string{EmailChallengesCollection}) ||
+		!slices.Equal(res.Updated, []string{UsersCollection, RefreshTokensCollection}) || len(res.Skipped) != 0 {
 		t.Errorf("resultado = %+v", res)
 	}
 	assertValidated(t, db, UsersCollection, "users")
@@ -223,7 +227,7 @@ func TestIntegrationEnsureSchemasLegacyCollections(t *testing.T) {
 	}); err != nil {
 		t.Errorf("RefreshRepo.Create: %v", err)
 	}
-	if err := NewRefreshRepo(db).RevokeAllForUser(ctx, u.ID, now); err != nil {
-		t.Errorf("RevokeAllForUser: %v", err)
+	if err := NewRefreshRepo(db).DeleteAllForUser(ctx, u.ID); err != nil {
+		t.Errorf("DeleteAllForUser: %v", err)
 	}
 }

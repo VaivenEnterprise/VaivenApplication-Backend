@@ -33,12 +33,14 @@ type namedEnsurer struct {
 	prefix  string
 }
 
-// ensurersWithPrefix son los 14 repositorios con índices, construidos como en
+// ensurersWithPrefix son los repositorios con índices, construidos como en
 // cmd/api. ratings no usa su puerto users.Admin para crear índices: va nil.
 func ensurersWithPrefix(db *drv.Database) []namedEnsurer {
 	return []namedEnsurer{
 		{authmongo.NewUserRepo(db), "users: crear índices: "},
 		{authmongo.NewRefreshRepo(db), "refresh_tokens: crear índices: "},
+		{authmongo.NewEmailChallengeRepo(db), "auth email: crear índices: "},
+		{authmongo.NewDeletionJobs(db), "deletion_jobs: crear índices: "},
 		{itemsmongo.NewItemRepo(db), "items: crear índices: "},
 		{searchmongo.NewIndexes(db), "search: crear índices: "},
 		{bookingsmongo.NewRepo(db), "bookings: crear índices: "},

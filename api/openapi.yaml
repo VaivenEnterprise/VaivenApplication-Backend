@@ -168,6 +168,14 @@ paths:
     $ref: './paths/auth.yaml#/refresh'
   /api/v1/auth/logout:
     $ref: './paths/auth.yaml#/logout'
+  /api/v1/auth/email-verification/request:
+    $ref: './paths/auth.yaml#/requestEmailVerification'
+  /api/v1/auth/email-verification/confirm:
+    $ref: './paths/auth.yaml#/confirmEmailVerification'
+  /api/v1/auth/password-reset/request:
+    $ref: './paths/auth.yaml#/requestPasswordReset'
+  /api/v1/auth/password-reset/confirm:
+    $ref: './paths/auth.yaml#/confirmPasswordReset'
   /api/v1/me:
     $ref: './paths/auth.yaml#/me'
   /api/v1/users/{id}:
@@ -431,6 +439,10 @@ components:
         createdAt:
           type: string
           format: date-time
+        emailVerifiedAt:
+          type: string
+          format: date-time
+          description: Fecha de confirmación del correo. Se omite hasta confirmarlo.
     PublicUser:
       type: object
       description: Perfil público; nunca incluye correo ni teléfono (Art. VI.4).
@@ -470,6 +482,39 @@ components:
           $ref: '#/components/schemas/User'
         tokens:
           $ref: '#/components/schemas/Tokens'
+    EmailVerificationConfirmRequest:
+      type: object
+      required: [code]
+      properties:
+        code:
+          $ref: '#/components/schemas/AccountEmailCode'
+    PasswordResetRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+    PasswordResetConfirmRequest:
+      type: object
+      required: [email, code, newPassword]
+      properties:
+        email:
+          type: string
+          format: email
+        code:
+          $ref: '#/components/schemas/AccountEmailCode'
+        newPassword:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 72
+          writeOnly: true
+    AccountEmailCode:
+      type: string
+      pattern: '^[0-9]{8}$'
+      writeOnly: true
+      description: Código de un solo uso. Puede empezar con cero.
     RegisterRequest:
       type: object
       required: [email, password, displayName, acceptTerms, isAdult]

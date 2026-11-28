@@ -44,6 +44,9 @@ func (s *Service) Refresh(ctx context.Context, token string) (Tokens, error) {
 	if err != nil || !u.IsActive() {
 		return Tokens{}, s.revokeFamily(ctx, rt.UserID, rt.FamilyID)
 	}
+	if rt.CredentialGeneration != u.CredentialGeneration {
+		return Tokens{}, domain.ErrInvalidSession
+	}
 	return s.issueSession(ctx, u, rt.FamilyID)
 }
 
