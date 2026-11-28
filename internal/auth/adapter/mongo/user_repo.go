@@ -25,39 +25,43 @@ const UsersCollection = "users"
 // userDoc es el documento BSON de users; los campos coinciden con el JSON
 // (camelCase, Art. 6.1 de la constitución).
 type userDoc struct {
-	ID              bson.ObjectID `bson:"_id,omitempty"`
-	Email           string        `bson:"email"`
-	PasswordHash    string        `bson:"passwordHash"`
-	DisplayName     string        `bson:"displayName"`
-	Phone           *string       `bson:"phone,omitempty"`
-	Role            string        `bson:"role"`
-	Status          string        `bson:"status"`
-	AcceptedTermsAt time.Time     `bson:"acceptedTermsAt"`
-	RatingSum       int64         `bson:"ratingSum"`
-	RatingCount     int64         `bson:"ratingCount"`
-	SuspendedUntil  *time.Time    `bson:"suspendedUntil,omitempty"`
-	CreatedAt       time.Time     `bson:"createdAt"`
-	UpdatedAt       time.Time     `bson:"updatedAt"`
-	Version         int64         `bson:"version"`
-	DeactivatedAt   *time.Time    `bson:"deactivatedAt,omitempty"`
+	ID                   bson.ObjectID `bson:"_id,omitempty"`
+	Email                string        `bson:"email"`
+	PasswordHash         string        `bson:"passwordHash"`
+	DisplayName          string        `bson:"displayName"`
+	Phone                *string       `bson:"phone,omitempty"`
+	Role                 string        `bson:"role"`
+	Status               string        `bson:"status"`
+	AcceptedTermsAt      time.Time     `bson:"acceptedTermsAt"`
+	RatingSum            int64         `bson:"ratingSum"`
+	RatingCount          int64         `bson:"ratingCount"`
+	SuspendedUntil       *time.Time    `bson:"suspendedUntil,omitempty"`
+	CreatedAt            time.Time     `bson:"createdAt"`
+	UpdatedAt            time.Time     `bson:"updatedAt"`
+	Version              int64         `bson:"version"`
+	DeactivatedAt        *time.Time    `bson:"deactivatedAt,omitempty"`
+	EmailVerifiedAt      *time.Time    `bson:"emailVerifiedAt,omitempty"`
+	CredentialGeneration int64         `bson:"credentialGeneration,omitempty"`
 }
 
 func toDoc(u domain.User) (userDoc, error) {
 	d := userDoc{
-		Email:           u.Email,
-		PasswordHash:    u.PasswordHash,
-		DisplayName:     u.DisplayName,
-		Phone:           u.Phone,
-		Role:            string(u.Role),
-		Status:          string(u.Status),
-		AcceptedTermsAt: u.AcceptedTermsAt,
-		RatingSum:       u.RatingSum,
-		RatingCount:     u.RatingCount,
-		SuspendedUntil:  u.SuspendedUntil,
-		CreatedAt:       u.CreatedAt,
-		UpdatedAt:       u.UpdatedAt,
-		Version:         u.Version,
-		DeactivatedAt:   u.DeactivatedAt,
+		Email:                u.Email,
+		PasswordHash:         u.PasswordHash,
+		DisplayName:          u.DisplayName,
+		Phone:                u.Phone,
+		Role:                 string(u.Role),
+		Status:               string(u.Status),
+		AcceptedTermsAt:      u.AcceptedTermsAt,
+		RatingSum:            u.RatingSum,
+		RatingCount:          u.RatingCount,
+		SuspendedUntil:       u.SuspendedUntil,
+		CreatedAt:            u.CreatedAt,
+		UpdatedAt:            u.UpdatedAt,
+		Version:              u.Version,
+		DeactivatedAt:        u.DeactivatedAt,
+		EmailVerifiedAt:      u.EmailVerifiedAt,
+		CredentialGeneration: u.CredentialGeneration,
 	}
 	if u.ID != "" {
 		id, err := bson.ObjectIDFromHex(u.ID)
@@ -71,21 +75,23 @@ func toDoc(u domain.User) (userDoc, error) {
 
 func (d userDoc) toDomain() domain.User {
 	return domain.User{
-		ID:              d.ID.Hex(),
-		Email:           d.Email,
-		PasswordHash:    d.PasswordHash,
-		DisplayName:     d.DisplayName,
-		Phone:           d.Phone,
-		Role:            domain.Role(d.Role),
-		Status:          domain.Status(d.Status),
-		AcceptedTermsAt: d.AcceptedTermsAt.UTC(),
-		RatingSum:       d.RatingSum,
-		RatingCount:     d.RatingCount,
-		SuspendedUntil:  utcPtr(d.SuspendedUntil),
-		CreatedAt:       d.CreatedAt.UTC(),
-		UpdatedAt:       d.UpdatedAt.UTC(),
-		Version:         d.Version,
-		DeactivatedAt:   utcPtr(d.DeactivatedAt),
+		ID:                   d.ID.Hex(),
+		Email:                d.Email,
+		PasswordHash:         d.PasswordHash,
+		DisplayName:          d.DisplayName,
+		Phone:                d.Phone,
+		Role:                 domain.Role(d.Role),
+		Status:               domain.Status(d.Status),
+		AcceptedTermsAt:      d.AcceptedTermsAt.UTC(),
+		RatingSum:            d.RatingSum,
+		RatingCount:          d.RatingCount,
+		SuspendedUntil:       utcPtr(d.SuspendedUntil),
+		CreatedAt:            d.CreatedAt.UTC(),
+		UpdatedAt:            d.UpdatedAt.UTC(),
+		Version:              d.Version,
+		DeactivatedAt:        utcPtr(d.DeactivatedAt),
+		EmailVerifiedAt:      utcPtr(d.EmailVerifiedAt),
+		CredentialGeneration: d.CredentialGeneration,
 	}
 }
 
@@ -216,26 +222,71 @@ func (r *UserRepo) UpdateProfile(ctx context.Context, id string, p usecase.Profi
 	return d.toDomain(), nil
 }
 
-// UpdatePasswordHash reemplaza el hash de una cuenta activa; si no existe o se
-// dio de baja devuelve domain.ErrUserNotFound.
-func (r *UserRepo) UpdatePasswordHash(ctx context.Context, id, passwordHash string, now time.Time) error {
+// SwapPasswordHash updates Argon2 parameters only if the verified hash is still active.
+func (r *UserRepo) SwapPasswordHash(ctx context.Context, id, currentHash, newHash string, now time.Time) (bool, error) {
 	oid, err := bson.ObjectIDFromHex(id)
 	if err != nil {
-		return domain.ErrUserNotFound
+		return false, nil
 	}
-	res, err := r.col.UpdateOne(ctx,
-		bson.D{{Key: "_id", Value: oid}, {Key: "status", Value: string(domain.StatusActive)}},
-		bson.D{
-			{Key: "$set", Value: bson.D{{Key: "passwordHash", Value: passwordHash}, {Key: "updatedAt", Value: now}}},
-			{Key: "$inc", Value: bson.D{{Key: "version", Value: 1}}},
-		})
+	return r.updateEmailAccount(ctx, bson.M{
+		"_id": oid, "status": domain.StatusActive, "passwordHash": currentHash,
+	}, bson.M{"passwordHash": newHash, "updatedAt": now}, bson.M{"version": 1})
+}
+
+// VerifyEmail marks the current address verified for an active account.
+func (r *UserRepo) VerifyEmail(ctx context.Context, id, email string, now time.Time) (bool, error) {
+	oid, err := bson.ObjectIDFromHex(id)
 	if err != nil {
-		return fmt.Errorf("users: actualizar hash: %w", err)
+		return false, nil
 	}
-	if res.MatchedCount == 0 {
-		return domain.ErrUserNotFound
+	return r.updateEmailAccount(ctx, bson.M{
+		"_id": oid, "status": domain.StatusActive, "email": email, "emailVerifiedAt": nil,
+	}, bson.M{"emailVerifiedAt": now, "updatedAt": now}, bson.M{"version": 1})
+}
+
+// ResetPassword installs a new hash and revokes all older credential generations.
+func (r *UserRepo) ResetPassword(ctx context.Context, id, email, hash string, generation int64, now time.Time) (bool, error) {
+	oid, err := bson.ObjectIDFromHex(id)
+	if err != nil {
+		return false, nil
 	}
-	return nil
+	return r.updateEmailAccount(ctx, bson.M{
+		"_id": oid, "status": domain.StatusActive, "role": domain.RoleUser, "email": email,
+		"credentialGeneration": credentialGenerationFilter(generation),
+	}, bson.M{"passwordHash": hash, "updatedAt": now, "credentialGeneration": generation + 1}, bson.M{"version": 1})
+}
+
+func (r *UserRepo) updateEmailAccount(ctx context.Context, filter, set, inc bson.M) (bool, error) {
+	res, err := r.col.UpdateOne(ctx, filter, bson.M{"$set": set, "$inc": inc})
+	if err != nil {
+		return false, fmt.Errorf("users: actualizar credenciales: %w", err)
+	}
+	return res.ModifiedCount == 1, nil
+}
+
+func credentialGenerationFilter(generation int64) any {
+	if generation == 0 {
+		return bson.M{"$in": bson.A{int64(0), nil}}
+	}
+	return generation
+}
+
+// CurrentCredentialGeneration verifies the generation on an access token against MongoDB.
+func (r *UserRepo) CurrentCredentialGeneration(ctx context.Context, id string, generation int64) (bool, error) {
+	oid, err := bson.ObjectIDFromHex(id)
+	if err != nil {
+		return false, nil
+	}
+	err = r.col.FindOne(ctx, bson.M{
+		"_id": oid, "status": domain.StatusActive, "credentialGeneration": credentialGenerationFilter(generation),
+	}, options.FindOne().SetProjection(bson.M{"_id": 1})).Err()
+	if errors.Is(err, drv.ErrNoDocuments) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("users: comprobar generación de credenciales: %w", err)
+	}
+	return true, nil
 }
 
 // LockActive es el cerrojo de la baja (spec 021): $inc de version sobre la
@@ -283,6 +334,7 @@ func (r *UserRepo) Deactivate(ctx context.Context, id, anonymizedEmail string, n
 			{Key: "$unset", Value: bson.D{
 				{Key: "passwordHash", Value: ""}, {Key: "phone", Value: ""}, {Key: "suspendedUntil", Value: ""},
 				{Key: "role", Value: ""}, {Key: "ratingSum", Value: ""}, {Key: "ratingCount", Value: ""},
+				{Key: "emailVerifiedAt", Value: ""}, {Key: "credentialGeneration", Value: ""},
 			}},
 			{Key: "$inc", Value: bson.D{{Key: "version", Value: 1}}},
 		})

@@ -60,6 +60,9 @@ type User struct {
 	UpdatedAt       time.Time
 	Version         int64
 	DeactivatedAt   *time.Time
+	EmailVerifiedAt *time.Time
+	// CredentialGeneration increments on password reset. Existing accounts start at zero.
+	CredentialGeneration int64
 }
 
 // IsActive indica si la cuenta puede iniciar sesión.

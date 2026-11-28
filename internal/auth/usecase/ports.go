@@ -27,9 +27,8 @@ type Users interface {
 	// la spec 021 (§5.2) y marca deletionPending. Si la cuenta no existe o ya no
 	// está activa devuelve domain.ErrUserNotFound.
 	Deactivate(ctx context.Context, id, anonymizedEmail string, now time.Time) error
-	// UpdatePasswordHash reemplaza el hash de una cuenta activa (migración de
-	// parámetros de argon2id).
-	UpdatePasswordHash(ctx context.Context, id, passwordHash string, now time.Time) error
+	// SwapPasswordHash migrates Argon2id parameters only if the verified hash is unchanged.
+	SwapPasswordHash(ctx context.Context, id, currentHash, newHash string, now time.Time) (bool, error)
 }
 
 // ProfileChanges son los cambios de PATCH /me. Un campo nil no cambia;
@@ -67,9 +66,8 @@ type PasswordHasher interface {
 
 // AccessTokens emite tokens de acceso (JWT).
 type AccessTokens interface {
-	// IssueSession firma un token de acceso ligado a la sesión (familia de
-	// refresh) para poder revocarlo al cerrarla (spec 018, C-12).
-	IssueSession(userID, role, sessionID string) (string, error)
+	// IssueSessionForGeneration signs a token for the session and the verified credentials.
+	IssueSessionForGeneration(userID, role, sessionID string, generation int64) (string, error)
 	TTL() time.Duration
 }
 

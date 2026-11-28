@@ -29,6 +29,20 @@ func TestJWTSessionRoundTrip(t *testing.T) {
 	}
 }
 
+func TestJWTCredentialGeneration(t *testing.T) {
+	j, _ := NewJWT(testSecret, 15*time.Minute)
+	for _, generation := range []int64{0, 1, 1234} {
+		token, err := j.IssueSessionForGeneration("u1", "user", "family", generation)
+		if err != nil {
+			t.Fatal(err)
+		}
+		claims, err := j.Parse(token)
+		if err != nil || claims.CredentialGeneration != generation {
+			t.Fatalf("credential generation = %d, %v; want %d", claims.CredentialGeneration, err, generation)
+		}
+	}
+}
+
 func TestJWTRejectsWrongOrMissingIssuerAudience(t *testing.T) {
 	j, _ := NewJWT(testSecret, 15*time.Minute)
 	now := time.Now()
