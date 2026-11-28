@@ -37,3 +37,17 @@ mv -f "$DEST/fullchain.pem.tmp" "$DEST/fullchain.pem"
 mv -f "$DEST/privkey.pem.tmp" "$DEST/privkey.pem"
 
 echo "Certificado copiado a $DEST para la API (uid $API_UID)."
+
+# Modo «dos VMs» (docs/migracion-cuenta-nueva.md): VM1 emite y renueva el
+# certificado y lo envía a VM2 por la IP privada. Sin /opt/vaiven/ha/ha.env (una
+# sola VM) no hace nada. Si el envío falla, VM2 sigue con el certificado
+# anterior y el aviso queda en el registro de certbot; se repite a mano con
+# `sudo AZURE_HOST=<dns> bash /opt/vaiven/ha/vm1-push.sh cert`.
+PUSH=/opt/vaiven/ha/vm1-push.sh
+if [ -f /opt/vaiven/ha/ha.env ] && [ -x "$PUSH" ]; then
+    if "$PUSH" cert; then
+        echo "Certificado enviado a VM2."
+    else
+        echo "AVISO: no se pudo enviar el certificado a VM2; repite $PUSH cert" >&2
+    fi
+fi

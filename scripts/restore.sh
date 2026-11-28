@@ -12,6 +12,17 @@
 # - Compara cada colección con <archivo>.counts.json y sale con 1 si difiere.
 # - Sin --keep, borra la base de comprobación al terminar.
 # La recuperación real de producción (desastre) está en docs/respaldos.md §4.
+#
+# --into <production|staging> (migración a una VM nueva y VACÍA,
+# docs/migracion-cuenta-nueva.md §5): restaura en la base REAL del entorno
+# (vaiven_prod o vaiven_staging) en lugar de vaiven_restore_*. Medidas:
+#   - el respaldo debe ser de esa misma base (vaiven_prod -> production);
+#   - la base destino debe estar VACÍA (0 documentos); si no, se aborta: nunca se
+#     pisa ni se mezcla con datos existentes, y no se usa --drop;
+#   - la base restaurada nunca se borra y se comparan los conteos como siempre;
+#   - la contraseña root sale del archivo de datos del entorno (data.env o base/.env).
+#   Los permisos y el usuario de la aplicación los crea provision-data.sh / init-env.sh
+#   antes; este script solo restaura los datos.
 set -euo pipefail
 
 VAIVEN_DIR=${VAIVEN_DIR:-/opt/vaiven}
@@ -25,20 +36,32 @@ getv() { grep -m1 "^$1=" "$2" | cut -d= -f2- || true; }
 SRC=$1; shift
 DST=vaiven_restore_check
 KEEPDB=false
+INTO=
 while [ $# -gt 0 ]; do
     case "$1" in
         --db) DST=${2:-}; shift 2 ;;
         --keep) KEEPDB=true; shift ;;
+        --into) INTO=${2:-}; shift 2 ;;
         *) die "opción desconocida: $1" ;;
     esac
 done
-case "$DST" in vaiven_restore_*) ;; *) die "la base destino debe empezar por vaiven_restore_ (no se pisa staging ni producción)" ;; esac
+PWFILE=$VAIVEN_DIR/base/.env
+CREDENV=staging
+case "$INTO" in
+    "") ;;
+    production) C=${MONGO_CONTAINER:-vaiven-production-data-mongo-1} DST=vaiven_prod PWFILE=$VAIVEN_DIR/production/data.env CREDENV=production KEEPDB=true ;;
+    staging) DST=vaiven_staging KEEPDB=true ;;
+    *) die "--into debe ser production o staging" ;;
+esac
+if [ -z "$INTO" ]; then
+    case "$DST" in vaiven_restore_*) ;; *) die "la base destino debe empezar por vaiven_restore_ (no se pisa staging ni producción; para una VM nueva y vacía usa --into)" ;; esac
+fi
 case "$DST" in *[!a-z0-9_]*) die "nombre de base inválido: $DST" ;; esac
 
 KEY=$VAIVEN_DIR/backup/backup.key
 [ -s "$KEY" ] || die "falta la frase $KEY"
-ROOTPW=$(getv MONGO_ROOT_PASSWORD "$VAIVEN_DIR/base/.env")
-[ -n "$ROOTPW" ] || die "no se encontró MONGO_ROOT_PASSWORD de staging"
+ROOTPW=$(getv MONGO_ROOT_PASSWORD "$PWFILE")
+[ -n "$ROOTPW" ] || die "no se encontró MONGO_ROOT_PASSWORD en $PWFILE"
 
 umask 077
 TMP=$(mktemp -d)
@@ -50,7 +73,7 @@ trap cleanup EXIT
 
 case "$SRC" in
     cloudinary:*)
-        ENVF=$VAIVEN_DIR/staging/.env
+        ENVF=$VAIVEN_DIR/$CREDENV/.env
         CN=$(getv CLOUDINARY_CLOUD_NAME "$ENVF"); AK=$(getv CLOUDINARY_API_KEY "$ENVF"); SEC=$(getv CLOUDINARY_API_SECRET "$ENVF")
         [ -n "$CN" ] && [ -n "$AK" ] && [ -n "$SEC" ] || die "faltan credenciales de Cloudinary en $ENVF"
         pid=${SRC#cloudinary:}
@@ -84,11 +107,24 @@ SRCDB=$(printf '%s' "$MANIFEST" | sed -n 's/.*"db":"\([a-z0-9_]*\)".*/\1/p')
 
 printf 'uri: "mongodb://root@localhost:27017/?authSource=admin&directConnection=true"\npassword: "%s"\n' "$ROOTPW" |
     "$DOCKER" exec -i "$C" sh -c 'umask 077; cat >/tmp/vaiven-restore.yml'
+
+DROP_FLAG=--drop
+if [ -n "$INTO" ]; then
+    DROP_FLAG=
+    # El respaldo debe ser de la base de ese entorno y el destino debe estar vacío.
+    [ "$SRCDB" = "$DST" ] || die "el respaldo es de $SRCDB y --into $INTO restaura $DST: no coinciden"
+    existing=$("$DOCKER" exec -e MP="$ROOTPW" -e DST="$DST" "$C" mongosh --quiet --nodb --eval \
+        'const d = connect("mongodb://root:" + process.env.MP + "@localhost:27017/admin?directConnection=true").getSiblingDB(process.env.DST);
+         let n = 0; d.getCollectionNames().forEach((c) => { n += d.getCollection(c).countDocuments({}); }); print(n);')
+    [ "$existing" = 0 ] || die "$DST no está vacía ($existing documentos): no se restaura sobre datos existentes"
+fi
+
+# shellcheck disable=SC2086 # DROP_FLAG vacío no debe pasar un argumento
 openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass "file:$KEY" -in "$F" |
     "$DOCKER" exec -i "$C" mongorestore --quiet --config /tmp/vaiven-restore.yml --archive --gzip \
-        --nsFrom "$SRCDB.*" --nsTo "$DST.*" --drop ||
+        --nsFrom "$SRCDB.*" --nsTo "$DST.*" $DROP_FLAG ||
     die "falló la restauración"
-echo "restaurado $SRCDB -> $DST (MongoDB de staging)"
+echo "restaurado $SRCDB -> $DST (MongoDB de ${INTO:-staging})"
 
 CHECK_JS='const d = connect("mongodb://root:" + process.env.MP + "@localhost:27017/admin?directConnection=true").getSiblingDB(process.env.DST);
 const want = JSON.parse(process.env.M).counts;

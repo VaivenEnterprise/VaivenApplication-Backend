@@ -19,6 +19,16 @@ rm -f /tmp/vaiven-init-env.sh
 # 2. Stack de datos de producción.
 install -d -m 0750 "$D/data"
 printf '%s' "$COMPOSE_B64" | base64 -d >"$D/data/docker-compose.yml"
+# Modo «dos VMs» (docs/migracion-cuenta-nueva.md): OVERRIDE_B64 (deploy/ha/
+# data-publish-production.yml en base64) y VM1_PRIVATE_IP publican MongoDB y Redis
+# solo en la IP privada de VM1. Compose toma docker-compose.override.yml solo; la IP
+# queda en data.env para que cualquier `up` posterior la encuentre.
+if [ -n "${OVERRIDE_B64:-}" ]; then
+    : "${VM1_PRIVATE_IP:?falta VM1_PRIVATE_IP con OVERRIDE_B64}"
+    printf '%s' "$OVERRIDE_B64" | base64 -d >"$D/data/docker-compose.override.yml"
+    grep -q '^VM1_PRIVATE_IP=' "$D/data.env" || printf 'VM1_PRIVATE_IP=%s\n' "$VM1_PRIVATE_IP" >>"$D/data.env"
+    log "capa de dos VMs aplicada (puertos solo en la IP privada de VM1)"
+fi
 cd "$D/data"
 docker compose --env-file "$D/data.env" up -d 2>&1 | tail -4
 for _ in $(seq 1 40); do

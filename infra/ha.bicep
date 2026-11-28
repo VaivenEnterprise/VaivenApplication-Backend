@@ -1,0 +1,170 @@
+targetScope = 'resourceGroup'
+
+// Modo «dos VMs + balanceador público» para la cuenta NUEVA de Azure
+// (docs/migracion-cuenta-nueva.md). Crea todo desde cero en un grupo vacío; a
+// diferencia de main.bicep (inventario de recursos existentes) no referencia nada
+// previo. Parámetros: infra/params/ha.bicepparam. Reutiliza modules/pilot-vm.bicep
+// (VM Ubuntu 24.04, SSH por llave, Trusted Launch, disco y NIC con deleteOption).
+
+@description('Región de todos los recursos.')
+param location string = 'westus2'
+
+@description('Prefijo de nombres. Las VMs quedan <prefijo>1-vm y <prefijo>2-vm.')
+@minLength(3)
+@maxLength(16)
+param namePrefix string = 'vaiven'
+
+@description('Etiqueta DNS de la IP pública (nombre del certificado: <etiqueta>.<region>.cloudapp.azure.com). La etiqueta vaiven-staging de la cuenta vieja no se puede reutilizar mientras exista allí.')
+@minLength(3)
+@maxLength(63)
+param dnsLabel string
+
+@description('CIDR único autorizado para SSH (por las reglas NAT 2201/2202). Una IP /32 de preferencia; 0.0.0.0/0 se rechaza.')
+param adminSourceCidr string
+
+@description('Llave pública SSH (solo la pública) del administrador.')
+@minLength(64)
+param sshPublicKey string
+
+@description('Tamaño de las dos VMs (el que usa hoy la VM de staging y producción).')
+param vmSize string = 'Standard_B2ats_v2'
+
+@description('Disco del SO en GiB (32 = tamaño E4).')
+param osDiskSizeGb int = 32
+
+@description('SKU de la imagen Ubuntu 24.04 (generación 2).')
+param imageSku string = 'server'
+
+@description('Versión de la imagen. latest, porque una versión exacta cambia por región y fecha.')
+param imageVersion string = 'latest'
+
+@description('Usuario administrador (solo llave SSH, sin contraseña).')
+param adminUsername string = 'azureuser'
+
+param vnetCidr string = '10.20.0.0/16'
+param subnetCidr string = '10.20.1.0/24'
+@description('IP privada fija de VM1 (API + MongoDB + Redis). Azure reserva .0 a .3.')
+param vm1PrivateIp string = '10.20.1.10'
+@description('IP privada fija de VM2 (API; usa MongoDB y Redis de VM1).')
+param vm2PrivateIp string = '10.20.1.11'
+
+@description('Puertos HTTPS de la API: producción y staging (Art. XIII.6).')
+param apiPorts array = [
+  443
+  8443
+]
+
+@description('Puertos de MongoDB y Redis de VM1, solo para VM2: staging 27017/6379, producción 27117/6479 (deploy/ha).')
+param dataPorts array = [
+  27017
+  27117
+  6379
+  6479
+]
+
+var tags = {
+  project: 'vaiven'
+  purpose: 'two-vm-staging-production'
+}
+// Cerrado por defecto: si el CIDR de administración es 0.0.0.0/0, '*' o más amplio
+// que /24, SSH queda solo para la subred (nunca abierto a internet). La validación
+// completa (assert) vive en infra/params/ha.bicepparam.
+var adminCidrParts = split(adminSourceCidr, '/')
+var adminCidrSafe = length(adminCidrParts) == 2 && !startsWith(adminSourceCidr, '0.') && int(adminCidrParts[1]) >= 24
+var safeAdminCidr = adminCidrSafe ? adminSourceCidr : subnetCidr
+var vm1Prefix = '${namePrefix}1'
+var vm2Prefix = '${namePrefix}2'
+
+module network './modules/ha-network.bicep' = {
+  name: '${namePrefix}-network'
+  params: {
+    namePrefix: namePrefix
+    location: location
+    tags: tags
+    vnetCidr: vnetCidr
+    subnetCidr: subnetCidr
+    vm1PrivateIp: vm1PrivateIp
+    vm2PrivateIp: vm2PrivateIp
+    apiPorts: apiPorts
+    dataPorts: dataPorts
+    adminSourceCidr: safeAdminCidr
+  }
+}
+
+module balancer './modules/ha-load-balancer.bicep' = {
+  name: '${namePrefix}-balancing'
+  params: {
+    namePrefix: namePrefix
+    location: location
+    tags: tags
+    dnsLabel: dnsLabel
+    apiPorts: apiPorts
+  }
+}
+
+module nic1 './modules/ha-nic.bicep' = {
+  name: '${vm1Prefix}-nic'
+  params: {
+    name: '${vm1Prefix}-nic'
+    location: location
+    tags: tags
+    subnetId: network.outputs.subnetId
+    privateIp: vm1PrivateIp
+    backendPoolId: balancer.outputs.poolId
+    natRuleIds: balancer.outputs.natVm1Ids
+  }
+}
+
+module nic2 './modules/ha-nic.bicep' = {
+  name: '${vm2Prefix}-nic'
+  params: {
+    name: '${vm2Prefix}-nic'
+    location: location
+    tags: tags
+    subnetId: network.outputs.subnetId
+    privateIp: vm2PrivateIp
+    backendPoolId: balancer.outputs.poolId
+    natRuleIds: balancer.outputs.natVm2Ids
+  }
+}
+
+module vm1 './modules/pilot-vm.bicep' = {
+  name: '${vm1Prefix}-compute'
+  params: {
+    namePrefix: vm1Prefix
+    location: location
+    tags: tags
+    nicId: nic1.outputs.nicId
+    vmSize: vmSize
+    osDiskSizeGb: osDiskSizeGb
+    osDiskSku: 'StandardSSD_LRS'
+    imageSku: imageSku
+    imageVersion: imageVersion
+    adminUsername: adminUsername
+    sshPublicKey: sshPublicKey
+  }
+}
+
+module vm2 './modules/pilot-vm.bicep' = {
+  name: '${vm2Prefix}-compute'
+  params: {
+    namePrefix: vm2Prefix
+    location: location
+    tags: tags
+    nicId: nic2.outputs.nicId
+    vmSize: vmSize
+    osDiskSizeGb: osDiskSizeGb
+    osDiskSku: 'StandardSSD_LRS'
+    imageSku: imageSku
+    imageVersion: imageVersion
+    adminUsername: adminUsername
+    sshPublicKey: sshPublicKey
+  }
+}
+
+output apiHost string = balancer.outputs.publicIpFqdn
+output publicIpId string = balancer.outputs.publicIpId
+output vmNames object = {
+  data: '${vm1Prefix}-vm'
+  app: '${vm2Prefix}-vm'
+}
