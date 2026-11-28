@@ -107,14 +107,20 @@ mkdir -p -m 700 /opt/vaiven/secrets
 # del primer `docker compose up`: si falta, Docker crea una carpeta con ese nombre
 # y mongod se niega a arrancar. El contenido nunca se imprime.
 KEYFILE=/opt/vaiven/secrets/mongo-keyfile
-if [ -d "$KEYFILE" ]; then
-    rmdir "$KEYFILE"   # carpeta vacía dejada por Docker; rmdir falla si no está vacía
+# VAIVEN_ROLE=app o `bootstrap.sh app` (VM2 del modo «dos VMs», docs/migracion-cuenta-nueva.md): solo
+# API, sin MongoDB ni Redis locales ni certbot; no genera keyFile.
+ROLE=${VAIVEN_ROLE:-${1:-data}}   # cloudshell-run.sh pasa los argumentos como $1
+case "$ROLE" in data | app) ;; *) echo "Error: VAIVEN_ROLE debe ser data o app." >&2; exit 1 ;; esac
+if [ "$ROLE" = data ]; then
+    if [ -d "$KEYFILE" ]; then
+        rmdir "$KEYFILE"   # carpeta vacía dejada por Docker; rmdir falla si no está vacía
+    fi
+    if [ ! -f "$KEYFILE" ]; then
+        (umask 077; openssl rand -base64 756 > "$KEYFILE")
+    fi
+    chown 999:999 "$KEYFILE"   # uid/gid de mongodb en la imagen oficial mongo:7
+    chmod 400 "$KEYFILE"
 fi
-if [ ! -f "$KEYFILE" ]; then
-    (umask 077; openssl rand -base64 756 > "$KEYFILE")
-fi
-chown 999:999 "$KEYFILE"   # uid/gid de mongodb en la imagen oficial mongo:7
-chmod 400 "$KEYFILE"
 
 # -----------------------------------------------------------------------------
 # 6. Actualizaciones de seguridad automáticas -----------------------------------
@@ -136,7 +142,7 @@ fi
 # 7. certbot (certificado de Let's Encrypt, ver deploy/base/tls.md) -------------
 # -----------------------------------------------------------------------------
 # El paquete de Ubuntu instala y activa el temporizador certbot.timer (renovación).
-if ! command -v certbot &>/dev/null; then
+if [ "$ROLE" = data ] && ! command -v certbot &>/dev/null; then
     apt-get install -y certbot
 fi
 
