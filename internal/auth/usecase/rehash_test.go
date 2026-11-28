@@ -162,20 +162,43 @@ func TestLegacyHashMigratesAndTimingMatches(t *testing.T) {
 		t.Fatalf("login con el hash migrado: %v", err)
 	}
 
-	median := func(email string) time.Duration {
-		var ds []time.Duration
-		for i := 0; i < 7; i++ {
-			start := time.Now()
-			_, _ = e.svc.Login(ctx, LoginInput{Email: email, Password: "contrasena-mala"})
-			ds = append(ds, time.Since(start))
+	// Se intercalan las mediciones (cuenta e inexistente en la misma ronda,
+	// alternando quién va primero) para que el ruido del runner (GC, otros
+	// paquetes en paralelo con -race) afecte a ambos lados por igual; medir
+	// primero un lado y luego el otro hacía la prueba intermitente. La primera
+	// ronda se descarta como calentamiento.
+	const rounds = 15
+	measure := func(email string) time.Duration {
+		start := time.Now()
+		_, _ = e.svc.Login(ctx, LoginInput{Email: email, Password: "contrasena-mala"})
+		return time.Since(start)
+	}
+	var accDs, unkDs []time.Duration
+	for i := 0; i < rounds+1; i++ {
+		var acc, unk time.Duration
+		if i%2 == 0 {
+			acc = measure("ana@example.com")
+			unk = measure("nadie@example.com")
+		} else {
+			unk = measure("nadie@example.com")
+			acc = measure("ana@example.com")
 		}
+		if i == 0 {
+			continue
+		}
+		accDs = append(accDs, acc)
+		unkDs = append(unkDs, unk)
+	}
+	median := func(ds []time.Duration) time.Duration {
 		sort.Slice(ds, func(i, j int) bool { return ds[i] < ds[j] })
 		return ds[len(ds)/2]
 	}
-	migrated, unknown := median("ana@example.com"), median("nadie@example.com")
+	migrated, unknown := median(accDs), median(unkDs)
 	ratio := float64(unknown) / float64(migrated)
 	t.Logf("mediana tras migrar: cuenta %v, inexistente %v (razón %.2f)", migrated, unknown, ratio)
-	if ratio < 0.5 || ratio > 2 {
+	// Razón aceptada [0.6, 1.67]: tolera ruido residual pero sigue detectando
+	// de forma consistente que una rama haga el doble de trabajo (razón ~0.5 o ~2).
+	if ratio < 0.6 || ratio > 1.67 {
 		t.Errorf("tras migrar, el tiempo aún revela la cuenta: %v vs %v", migrated, unknown)
 	}
 }
