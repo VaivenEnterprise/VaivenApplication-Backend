@@ -32,7 +32,9 @@ case "${1:-}" in
         case "$v1$v2" in "" | *[!0-9.]*) die "uso: $0 setup <ip-VM1> <ip-VM2>" ;; esac
         [ -n "$v1" ] && [ -n "$v2" ] || die "uso: $0 setup <ip-VM1> <ip-VM2>"
         install -d -m 0700 "$HA_DIR"
-        install -m 0750 "$0" "$HA_DIR/vm1-push.sh"
+        # cloudshell-run.sh antepone «set -- <args>»: no se copia, o fijaría los argumentos.
+        awk 'NR <= 3 && /^set -- / { next } { print }' "$0" >"$HA_DIR/vm1-push.sh.new"
+        install -m 0750 "$HA_DIR/vm1-push.sh.new" "$HA_DIR/vm1-push.sh" && rm -f "$HA_DIR/vm1-push.sh.new"
         printf 'VM1_PRIVATE_IP=%s\nVM2_PRIVATE_IP=%s\n' "$v1" "$v2" >"$CONF"
         chmod 0600 "$CONF"
         [ -f "$KEY" ] || ssh-keygen -q -t ed25519 -N '' -C vaiven-vm1-sync -f "$KEY"

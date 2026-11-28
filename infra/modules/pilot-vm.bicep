@@ -12,6 +12,9 @@ param imageVersion string
 param adminUsername string
 param sshPublicKey string
 
+@description('TrustedLaunch por defecto. Las SKU Ampere B*ps_v2 no lo admiten (TrustedLaunchDisabled): ahí se usa Standard (sin securityProfile).')
+param securityType 'TrustedLaunch' | 'Standard' = 'TrustedLaunch'
+
 // El disco administrado se crea de la imagen aprobada y se elimina junto con la VM
 // solo cuando se apruebe la operación de limpieza. No se clonan discos existentes.
 resource pilotVm 'Microsoft.Compute/virtualMachines@2024-03-01' = {
@@ -65,12 +68,12 @@ resource pilotVm 'Microsoft.Compute/virtualMachines@2024-03-01' = {
         }
       ]
     }
-    securityProfile: {
+    securityProfile: securityType == 'TrustedLaunch' ? {
       securityType: 'TrustedLaunch'
       uefiSettings: {
         secureBootEnabled: true
         vTpmEnabled: true
       }
-    }
+    } : null
   }
 }
