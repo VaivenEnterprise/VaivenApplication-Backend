@@ -3,7 +3,7 @@
 # el disparo automático no se enciende (variable STAGING_AUTODEPLOY) hasta que el
 # equipo apruebe la enmienda.
 #
-# Flujo: CI en verde tras un push a develop -> imagen linux/amd64 en GHCR con el
+# Flujo: CI en verde tras un push a develop -> imagen en GHCR (linux/amd64 o la de vars.IMAGE_PLATFORM) con el
 # commit corto -> az vm run-command (OIDC, sin SSH ni secretos guardados) ejecuta
 # deploy/remote-deploy.sh en la VM (pull, current/previous-tag, compose up,
 # /healthz por HTTPS y rollback automático) -> humo desde el runner.
@@ -146,8 +146,11 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.sha }}
           persist-credentials: false
-      - name: Build and push linux/amd64 to GHCR
+      - name: Build and push image to GHCR
         env:
+          # linux/amd64 por defecto (cuenta vieja, VM B2ats_v2); linux/arm64 en la cuenta
+          # nueva (VMs Ampere B*ps_v2). Una sola arquitectura: el digest firmado es el de esa imagen.
+          IMAGE_PLATFORM: ${{ vars.IMAGE_PLATFORM || 'linux/amd64' }}
           GH_TOKEN: ${{ github.token }}
           ACTOR: ${{ github.actor }}
           IMAGE: ${{ needs.prepare.outputs.image }}
@@ -164,7 +167,7 @@ jobs:
             echo "::notice::$IMAGE:$TAG ya existe; no se recompila"
             exit 0
           fi
-          docker build --platform linux/amd64 \
+          docker build --platform "$IMAGE_PLATFORM" \
             --build-arg "APP_VERSION=$TAG" \
             --label "org.opencontainers.image.source=$REPO_URL" \
             --label "org.opencontainers.image.revision=$SHA" \

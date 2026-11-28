@@ -21,7 +21,9 @@ if [ "${1:-}" = --install ]; then
     case "$pub" in "ssh-ed25519 "*) ;; *) echo "uso: $0 --install \"ssh-ed25519 AAAA... comentario\"" >&2; exit 1 ;; esac
     case "$pub" in *[\"\\$\`]*) echo "la llave contiene caracteres no permitidos" >&2; exit 1 ;; esac
     id -u vaivensync >/dev/null 2>&1 || useradd -m -s /bin/bash vaivensync
-    install -m 0750 -o root -g root "$0" "$SELF"
+    # cloudshell-run.sh antepone «set -- <args>»: no se copia, o fijaría los argumentos.
+    awk 'NR <= 3 && /^set -- / { next } { print }' "$0" >"$SELF.new"
+    install -m 0750 -o root -g root "$SELF.new" "$SELF" && rm -f "$SELF.new"
     echo "vaivensync ALL=(root) NOPASSWD: $SELF" >/etc/sudoers.d/vaiven-ha-receive
     chmod 0440 /etc/sudoers.d/vaiven-ha-receive
     visudo -cf /etc/sudoers.d/vaiven-ha-receive >/dev/null

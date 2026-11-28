@@ -43,18 +43,19 @@ Riesgos de este diseño (aceptados al aprobarlo): VM1 sigue siendo un punto úni
 
 ## 2. Costo mensual estimado
 
-Precios de lista aproximados, Linux, `westus2`, 730 h/mes; **verifica con la calculadora de Azure** antes de desplegar (cambian por región y fecha).
+Precios de la API de precios minoristas de Azure, Linux, `westus2`, 730 h/mes, consultados el 2026-11-28; **verifica con la calculadora de Azure** antes de desplegar (cambian por región y fecha). La suscripción nueva **bloquea las VMs B x86** (`B2ats_v2` y similares) en todas las regiones, así que el despliegue usa **ARM (Ampere Altra)**: Ubuntu 24.04 `server-arm64`, imagen de la API `linux/arm64` y VMs sin Trusted Launch (las `B*ps_v2` no lo admiten; seguridad `Standard`).
 
 | Recurso | Cantidad | USD/mes aprox. |
 |---|---|---|
-| VM `Standard_B2ats_v2` (2 vCPU, 1 GiB) | 2 | 2 × 6,9 = 13,8 |
+| VM1 `Standard_B2pls_v2` (2 vCPU, 4 GiB; datos: API stg+prod, MongoDB, Redis) | 1 | 24,5 |
+| VM2 `Standard_B2pts_v2` (2 vCPU, 1 GiB; solo API) | 1 | 6,1 |
 | Disco SO `StandardSSD_LRS` 32 GiB (E4) | 2 | 2 × 2,4 = 4,8 |
 | Load Balancer Standard (5 reglas incluidas: 2 de balanceo + 1 de salida; las NAT no cuentan) | 1 | 18,3 |
 | IP pública Standard estática | 1 | 3,7 |
 | Datos procesados por el balanceador (0,005 USD/GB) y salida a internet (primeros 100 GB gratis) | — | ≈ 0–1 |
-| **Total** | | **≈ 40–41** |
+| **Total** | | **≈ 57** |
 
-Con 200 USD de crédito alcanzan ≈ 4,9 meses de cómputo, **pero** los créditos de las cuentas nuevas suelen caducar a los 30 días: confirma la vigencia en *Portal → Suscripciones* y decide qué pasa al caducar (pasar a pago por uso o volver a la cuenta vieja). La VM vieja desasignada (§12) no cobra cómputo; sus discos (≈ 2 USD/mes) y su IP pública estática (≈ 3,7 USD/mes si se conserva) sí. Cada VM ejecuta ahora la misma carga que hoy corre la VM única (1 GiB): VM1 lleva además las bases y VM2 solo la API, así que **VM1 es la que puede quedarse corta de memoria**; si se ve presión, el siguiente tamaño es `Standard_B2s_v2` (≈ 30 USD/mes por VM): cambiar `vmSize` y volver a desplegar.
+Con 200 USD de crédito alcanzan ≈ 3,5 meses de cómputo, **pero** los créditos de las cuentas nuevas suelen caducar a los 30 días: confirma la vigencia en *Portal → Suscripciones* y decide qué pasa al caducar (pasar a pago por uso o volver a la cuenta vieja). La VM vieja desasignada (§12) no cobra cómputo; sus discos (≈ 2 USD/mes) y su IP pública estática (≈ 3,7 USD/mes si se conserva) sí. VM1 lleva las bases (4 GiB) y VM2 solo la API (1 GiB, la que puede quedarse corta); si se ve presión, subir `vm2Size` a `Standard_B2pls_v2` (≈ 24,5 USD/mes) en `infra/params/ha.bicepparam` y volver a desplegar. MongoDB 7 y Redis 7 usan sus etiquetas oficiales multiarquitectura; MongoDB arm64 exige ARMv8.2-A, que Ampere Altra cumple.
 
 ## 3. Antes de empezar
 
@@ -111,7 +112,7 @@ az provider register --namespace Microsoft.Network --wait
 az vm list-usage -l westus2 -o table | grep -Ei 'Total Regional|Basv2|Bsv2'
 ```
 
-**Cuota:** se necesitan **4 vCPU** (2 VMs × 2) en «Total Regional vCPUs» y en la familia de `B2ats_v2`. Las cuentas nuevas suelen traer 4–10; si falta, se pide en *Portal → Suscripciones → Uso y cuotas*. Si `B2ats_v2` no está disponible en la región, prueba otra (p. ej. `eastus2`, parámetro `location`; la etiqueta DNS cambia de región).
+**Cuota:** se necesitan **4 vCPU** (2 VMs × 2) en «Total Regional vCPUs» y en la familia `Bpsv2` (ARM). Las cuentas nuevas suelen traer 4–10; si falta, se pide en *Portal → Suscripciones → Uso y cuotas*. Si `B2pls_v2`/`B2pts_v2` no están disponibles en la región, prueba otra (p. ej. `eastus2`, parámetro `location`; la etiqueta DNS cambia de región).
 
 ```bash
 export VAIVEN_DNS_LABEL=<etiqueta-nueva>
@@ -247,6 +248,7 @@ Variables de repositorio de GitHub (*Settings → Secrets and variables → Acti
 | `AZURE_VM_NAMES` | `vaiven1-vm vaiven2-vm` (la de datos **primero**) |
 | `AZURE_HOST` | el `apiHost` de §5 |
 | `STAGING_URL` | `https://<apiHost>:8443` (lo usan `smoke.yml`, `zap.yml`, `load.yml`) |
+| `IMAGE_PLATFORM` | `linux/arm64` (las VMs son Ampere). Sin la variable, `deploy-staging.yml` y `ci.yml` construyen `linux/amd64` (cuenta vieja). El Dockerfile compila de forma cruzada sin QEMU |
 
 Primer despliegue de staging: *Actions → Deploy staging → Run workflow* (rama `develop`). El workflow despliega **VM1 y luego VM2** (`ROLE=data` y `ROLE=app`), por Run Command, con la imagen firmada por digest; si una VM falla y vuelve a la anterior, no sigue con la otra. En VM1 `remote-deploy.sh` instala el hook de certbot y copia el certificado a `/opt/vaiven/certs` y a VM2 (por eso §8.1 va antes); en VM2 exige que el certificado ya haya llegado.
 

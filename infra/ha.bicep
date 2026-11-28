@@ -4,7 +4,7 @@ targetScope = 'resourceGroup'
 // (docs/migracion-cuenta-nueva.md). Crea todo desde cero en un grupo vacío; a
 // diferencia de main.bicep (inventario de recursos existentes) no referencia nada
 // previo. Parámetros: infra/params/ha.bicepparam. Reutiliza modules/pilot-vm.bicep
-// (VM Ubuntu 24.04, SSH por llave, Trusted Launch, disco y NIC con deleteOption).
+// (VM Ubuntu 24.04 arm64, SSH por llave, disco y NIC con deleteOption).
 
 @description('Región de todos los recursos.')
 param location string = 'westus2'
@@ -26,14 +26,20 @@ param adminSourceCidr string
 @minLength(64)
 param sshPublicKey string
 
-@description('Tamaño de las dos VMs (el que usa hoy la VM de staging y producción).')
-param vmSize string = 'Standard_B2ats_v2'
+@description('Tamaño de VM1 (datos: API stg+prod, MongoDB, Redis). ARM Ampere: la suscripción nueva bloquea las B x86 (B2ats_v2).')
+param vm1Size string = 'Standard_B2pls_v2'
+
+@description('Tamaño de VM2 (solo API).')
+param vm2Size string = 'Standard_B2pts_v2'
+
+@description('Seguridad de las VMs. Las SKU B*ps_v2 (Ampere) no admiten Trusted Launch: Standard. Con una SKU x86 usar TrustedLaunch.')
+param securityType 'TrustedLaunch' | 'Standard' = 'Standard'
 
 @description('Disco del SO en GiB (32 = tamaño E4).')
 param osDiskSizeGb int = 32
 
-@description('SKU de la imagen Ubuntu 24.04 (generación 2).')
-param imageSku string = 'server'
+@description('SKU de la imagen Ubuntu 24.04 (generación 2). server-arm64 para Ampere; server para x86.')
+param imageSku string = 'server-arm64'
 
 @description('Versión de la imagen. latest, porque una versión exacta cambia por región y fecha.')
 param imageVersion string = 'latest'
@@ -135,13 +141,14 @@ module vm1 './modules/pilot-vm.bicep' = {
     location: location
     tags: tags
     nicId: nic1.outputs.nicId
-    vmSize: vmSize
+    vmSize: vm1Size
     osDiskSizeGb: osDiskSizeGb
     osDiskSku: 'StandardSSD_LRS'
     imageSku: imageSku
     imageVersion: imageVersion
     adminUsername: adminUsername
     sshPublicKey: sshPublicKey
+    securityType: securityType
   }
 }
 
@@ -152,13 +159,14 @@ module vm2 './modules/pilot-vm.bicep' = {
     location: location
     tags: tags
     nicId: nic2.outputs.nicId
-    vmSize: vmSize
+    vmSize: vm2Size
     osDiskSizeGb: osDiskSizeGb
     osDiskSku: 'StandardSSD_LRS'
     imageSku: imageSku
     imageVersion: imageVersion
     adminUsername: adminUsername
     sshPublicKey: sshPublicKey
+    securityType: securityType
   }
 }
 

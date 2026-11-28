@@ -9,6 +9,12 @@ using '../ha.bicep'
 // lo comprueba.
 param location = 'westus2'
 param namePrefix = 'vaiven'
+// ARM (Ampere Altra) en westus2: la suscripción nueva bloquea las B x86. Estas SKU
+// no admiten Trusted Launch (TrustedLaunchDisabled), por eso securityType Standard.
+param vm1Size = 'Standard_B2pls_v2'
+param vm2Size = 'Standard_B2pts_v2'
+param imageSku = 'server-arm64'
+param securityType = 'Standard'
 param dnsLabel = readEnvironmentVariable('VAIVEN_DNS_LABEL')
 param adminSourceCidr = readEnvironmentVariable('VAIVEN_ADMIN_CIDR')
 param sshPublicKey = readEnvironmentVariable('VAIVEN_SSH_PUBLIC_KEY')
