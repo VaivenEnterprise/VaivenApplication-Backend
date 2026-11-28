@@ -36,7 +36,14 @@ function validate(arm, params) {
   assert.ok(Number(p.adminSourceCidr.value.split('/')[1]) >= 24, 'adminSourceCidr demasiado amplio');
   assert.match(p.sshPublicKey.value, /^(ssh-ed25519|ssh-rsa) /);
   assert.ok(!/PRIVATE KEY/.test(JSON.stringify(params)), 'una llave privada en los parámetros');
-  assert.equal(arm.parameters.vmSize.defaultValue, 'Standard_B2ats_v2');
+  assert.equal(arm.parameters.vm1Size.defaultValue, 'Standard_B2pls_v2');
+  assert.equal(arm.parameters.vm2Size.defaultValue, 'Standard_B2pts_v2');
+  assert.equal(arm.parameters.imageSku.defaultValue, 'server-arm64');
+  assert.equal(arm.parameters.securityType.defaultValue, 'Standard');
+  assert.equal(p.vm1Size.value, 'Standard_B2pls_v2');
+  assert.equal(p.vm2Size.value, 'Standard_B2pts_v2');
+  assert.equal(p.imageSku.value, 'server-arm64');
+  assert.equal(p.securityType.value, 'Standard');
   assert.equal(arm.parameters.osDiskSizeGb.defaultValue, 32);
   assert.deepEqual(arm.parameters.apiPorts.defaultValue, [443, 8443]);
   assert.deepEqual(arm.parameters.dataPorts.defaultValue, [27017, 27117, 6379, 6479]);
@@ -115,13 +122,17 @@ function validate(arm, params) {
   assert.match(JSON.stringify(lbTemplate.outputs.natVm1Ids), /acme-http-01-vm1/);
   assert.ok(!/acme/.test(JSON.stringify(lbTemplate.outputs.natVm2Ids)), 'el 80 no puede ir a VM2');
 
-  // VMs: Ubuntu por llave SSH, sin contraseña, Trusted Launch, disco administrado.
+  // VMs: Ubuntu por llave SSH, sin contraseña, tamaños ARM por VM, disco administrado.
+  assert.equal(vm1.properties.parameters.vmSize.value, "[parameters('vm1Size')]");
+  assert.equal(vm2.properties.parameters.vmSize.value, "[parameters('vm2Size')]");
   for (const vm of [vm1, vm2]) {
     const resource = byType(nested(vm), 'Microsoft.Compute/virtualMachines')[0];
     const { osProfile, securityProfile, storageProfile } = resource.properties;
     assert.equal(osProfile.linuxConfiguration.disablePasswordAuthentication, true);
     assert.equal(osProfile.adminPassword, undefined);
-    assert.equal(securityProfile.securityType, 'TrustedLaunch');
+    // Ampere (B*ps_v2) no admite Trusted Launch: sin securityProfile salvo que se pida.
+    assert.match(JSON.stringify(securityProfile), /TrustedLaunch/);
+    assert.match(JSON.stringify(securityProfile), /equals\(parameters\('securityType'\), 'TrustedLaunch'\)/);
     assert.equal(storageProfile.imageReference.offer, 'ubuntu-24_04-lts');
     assert.equal(vm.properties.parameters.osDiskSku.value, 'StandardSSD_LRS');
   }

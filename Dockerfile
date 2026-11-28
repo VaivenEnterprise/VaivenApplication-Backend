@@ -5,8 +5,10 @@
 #
 #   docker build --build-arg APP_VERSION=$(git rev-parse --short HEAD) -t vaiven-api .
 #
-# La arquitectura sale de TARGETOS/TARGETARCH (amd64 en la VM B2ats_v2;
-# arm64 si se usara B2pts_v2, Art. XIII.1).
+# La arquitectura destino sale de TARGETOS/TARGETARCH (amd64 en B2ats_v2; arm64 en
+# las VMs Ampere B*ps_v2 de la cuenta nueva). La compilación corre siempre en la
+# plataforma del runner (BUILDPLATFORM) y Go compila de forma cruzada, sin QEMU:
+#   docker build --platform linux/arm64 .   # imagen final arm64
 # =============================================================================
 
 # Imágenes base fijadas por DIGEST del índice multiplataforma (spec 018, C-03):
@@ -15,7 +17,7 @@
 # `toolchain` de go.mod.
 
 # --- Etapa 1: compilación ---------------------------------------------------
-FROM golang:1.26.11@sha256:957952ae74dc010608717144399a59a2c6e82ea03d63be1c7ff6577c5a135f93 AS build
+FROM --platform=$BUILDPLATFORM golang:1.26.11@sha256:957952ae74dc010608717144399a59a2c6e82ea03d63be1c7ff6577c5a135f93 AS build
 WORKDIR /src
 
 # Dependencias primero, para aprovechar la caché de capas.
