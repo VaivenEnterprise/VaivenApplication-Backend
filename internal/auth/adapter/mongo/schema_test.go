@@ -12,7 +12,9 @@ import (
 
 // Los campos obligatorios del esquema deben existir en properties.
 func TestSchemasRequiredFieldsHaveProperties(t *testing.T) {
-	for name, s := range map[string]bson.M{"users": UsersSchema(), "refresh_tokens": RefreshTokensSchema()} {
+	for name, s := range map[string]bson.M{
+		UsersCollection: UsersSchema(), RefreshTokensCollection: RefreshTokensSchema(), EmailChallengesCollection: EmailChallengesSchema(),
+	} {
 		props, ok := s["properties"].(bson.M)
 		if !ok {
 			t.Fatalf("%s: properties no es bson.M", name)
@@ -26,8 +28,8 @@ func TestSchemasRequiredFieldsHaveProperties(t *testing.T) {
 			t.Errorf("%s: no debe fijar additionalProperties", name)
 		}
 	}
-	if len(collectionSchemas()) != 2 {
-		t.Error("collectionSchemas debe cubrir users y refresh_tokens")
+	if len(collectionSchemas()) != 3 {
+		t.Error("collectionSchemas debe cubrir users, refresh_tokens y auth_email_challenges")
 	}
 }
 
@@ -59,7 +61,8 @@ func TestStrictAuthSchemasRejectNull(t *testing.T) {
 		t.Error("el estricto de users debe conservar el esquema condicional por estado")
 	}
 	specs := ValidatorSpecs()
-	if len(specs) != 2 || specs[0].Collection != UsersCollection || specs[1].Collection != RefreshTokensCollection || specs[0].Action != "error" {
+	if len(specs) != 3 || specs[0].Collection != UsersCollection || specs[1].Collection != RefreshTokensCollection ||
+		specs[2].Collection != EmailChallengesCollection || specs[0].Action != "error" {
 		t.Errorf("ValidatorSpecs = %+v", specs)
 	}
 }

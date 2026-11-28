@@ -70,12 +70,16 @@ var routeClasses = map[string]string{
 	"GET /healthz": classPublic,
 	"GET /readyz":  classPublic,
 
-	"GET /api/v1/meta":           classPublic,
-	"POST /api/v1/auth/login":    classPublic,
-	"POST /api/v1/auth/logout":   classPublic, // el refresh token va en el cuerpo
-	"POST /api/v1/auth/refresh":  classPublic,
-	"POST /api/v1/auth/register": classPublic,
+	"GET /api/v1/meta":                         classPublic,
+	"POST /api/v1/auth/login":                  classPublic,
+	"POST /api/v1/auth/logout":                 classPublic, // el refresh token va en el cuerpo
+	"POST /api/v1/auth/refresh":                classPublic,
+	"POST /api/v1/auth/register":               classPublic,
+	"POST /api/v1/auth/password-reset/request": classPublic,
+	"POST /api/v1/auth/password-reset/confirm": classPublic,
 
+	"POST /api/v1/auth/email-verification/request": classAuth,
+	"POST /api/v1/auth/email-verification/confirm": classAuth,
 	"GET /api/v1/me":                                 classAuth,
 	"PATCH /api/v1/me":                               classAuth,
 	"DELETE /api/v1/me":                              classAuth,

@@ -40,6 +40,8 @@ func seedDoc(i int) bson.D {
 		{Key: "zone", Value: bson.D{{Key: "municipality", Value: fmt.Sprintf("mun%d", i%5)}}},
 		{Key: "createdAt", Value: base.Add(time.Duration(i) * time.Minute)},
 		{Key: "expiresAt", Value: base.Add(time.Duration(i) * time.Hour)},
+		{Key: "dueAt", Value: base.Add(time.Duration(i) * time.Minute)},
+		{Key: "deliveryAttempts", Value: i % 4},
 		{Key: "lateAt", Value: base.Add(time.Duration(59-i) * time.Hour)},
 		{Key: "startDate", Value: base.Add(time.Duration(i) * 24 * time.Hour)},
 		{Key: "endDate", Value: base.Add(time.Duration(i+2) * 24 * time.Hour)},
@@ -79,6 +81,12 @@ type queryCase struct {
 var queries = map[string]queryCase{
 	"refresh_tokens.familyId": {filter: bson.D{{Key: "familyId", Value: "f0"}}},
 	"refresh_tokens.userId":   {filter: bson.D{{Key: "userId", Value: "u0"}}},
+	"auth_email_challenges.dueAt_partial": {filter: bson.D{
+		{Key: "dueAt", Value: bson.D{{Key: "$lte", Value: base.Add(6 * time.Minute)}}},
+		{Key: "expiresAt", Value: bson.D{{Key: "$gt", Value: base.Add(6 * time.Minute)}}},
+		{Key: "deliveryAttempts", Value: bson.D{{Key: "$lt", Value: 3}}},
+	}, sort: bson.D{{Key: "dueAt", Value: 1}}},
+	"auth_email_challenges.userId": {filter: bson.D{{Key: "userId", Value: "u0"}}},
 
 	"users.deletionPending_partial": {filter: bson.D{{Key: "deletionPending", Value: true}}},
 

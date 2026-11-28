@@ -85,6 +85,38 @@ func TestLoginSucceedsWhenUpgradeFails(t *testing.T) {
 	}
 }
 
+type resettingHasher struct {
+	PasswordHasher
+	reset func()
+}
+
+func (h resettingHasher) Hash(ctx context.Context, password string) (string, error) {
+	h.reset()
+	return h.PasswordHasher.Hash(ctx, password)
+}
+
+func TestLoginRehashCannotOverwritePasswordReset(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	id := withLegacyHash(t, e)
+	e.svc.d.Hasher = resettingHasher{PasswordHasher: e.hasher, reset: func() {
+		u := e.users.byID[id]
+		u.PasswordHash = "hash:nueva-clave-segura"
+		u.CredentialGeneration++
+		e.users.byID[id] = u
+	}}
+	res, err := e.svc.Login(ctx, LoginInput{Email: "ana@example.com", Password: "una-contrasena-larga"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u := e.users.byID[id]; u.PasswordHash != "hash:nueva-clave-segura" || u.CredentialGeneration != 1 {
+		t.Fatal("stale rehash changed the reset credential")
+	}
+	if _, err := e.svc.Refresh(ctx, res.Tokens.RefreshToken); !domain.Is(err, domain.ErrInvalidSession) {
+		t.Fatalf("session issued concurrently with reset could refresh: %v", err)
+	}
+}
+
 // legacyPHC arma un hash argon2id con los parámetros anteriores de P-01
 // (m=64 MiB, t=3, p=2).
 func legacyPHC(t *testing.T, password string) string {

@@ -138,3 +138,27 @@ La API crea `users` y `refresh_tokens` con su validador cuando no existen. En un
 3. Reiniciar la API y confirmar que el aviso ya no aparece.
 
 `moderate` no revalida documentos antiguos que no cumplan; los nuevos y las actualizaciones de documentos válidos sí se validan.
+
+## 10. Correo transaccional de cuenta (spec 023)
+
+La API inicia con `SMTP_ENABLED=false`. Para probar el envío real en staging, `devops-mcp` configura un relay SMTP aprobado con autenticación SASL PLAIN sobre TLS y un remitente autorizado. Azure admite la salida SMTP autenticada por TCP 587. [Conectividad SMTP saliente en Azure](https://learn.microsoft.com/es-es/troubleshoot/azure/virtual-network/troubleshoot-outbound-smtp-connectivity).
+
+Guardar estos valores en `/opt/vaiven/staging/.env` con permisos `600`. Compose carga el archivo al recrear la API. Usar credenciales propias de cada entorno.
+
+| Variable | Valor esperado |
+| --- | --- |
+| `SMTP_ENABLED` | `true` una vez aprobados el proveedor, el costo y el tratamiento de destinatarios, y configurado el relay. |
+| `SMTP_HOST` y `SMTP_PORT` | Nombre DNS del relay y puerto de envío. |
+| `SMTP_TLS_MODE` | `starttls` para 587 o `implicit` para 465, según el relay. La API valida certificado y nombre DNS. |
+| `SMTP_FROM` | Dirección de envío autorizada por el relay. |
+| `SMTP_USERNAME` y `SMTP_PASSWORD` | Credenciales emitidas por el relay. |
+| `SMTP_TIMEOUT` | Plazo de todo el diálogo SMTP, `8s` por omisión y `10s` como máximo. |
+| `EMAIL_CHALLENGE_SECRET` | Secreto generado con una fuente aleatoria, de al menos 32 bytes e independiente de JWT. |
+
+Después de recrear la API, comprobar `/healthz` y `/readyz` por HTTPS. En una cuenta de prueba y con un buzón aprobado, solicitar y confirmar un código de verificación. Comprobar que el perfil privado refleja la confirmación. Solicitar luego un restablecimiento y comprobar que la contraseña anterior y sus sesiones dejan de funcionar. Registrar el resultado y cualquier rechazo del relay sin copiar credenciales, direcciones ni códigos.
+
+Para detener el correo, volver a `SMTP_ENABLED=false` y recrear la API. Rotar `SMTP_PASSWORD` primero en el relay y luego en `.env`, y repetir la comprobación de entrega. Cambiar `EMAIL_CHALLENGE_SECRET` invalida el trabajo pendiente y los códigos emitidos con la clave anterior.
+
+Los JWT y tokens de actualización anteriores a este despliegue se interpretan como generación de credenciales cero y siguen sujetos a sus reglas de caducidad y revocación. Al restablecer una contraseña, MongoDB incrementa la generación de esa cuenta y elimina sus tokens de actualización anteriores. La API sigue comprobando la generación aunque se desactive el envío.
+
+Durante un incidente de correo, desactivar el envío con la versión de la API que comprueba generaciones. Revertir a una versión anterior a la 023 requiere revisar primero la revocación de las sesiones emitidas antes de los restablecimientos.
