@@ -19,7 +19,7 @@ const (
 	forGeo    purposeKind = "consulta geoespacial"
 )
 
-// purpose documenta por qué existe cada uno de los 34 índices. Los de
+// purpose documenta por qué existe cada índice. Los de
 // consulta tienen además una consulta representativa en
 // catalog_integration_test.go, cuyo explain debe elegir el índice.
 var purpose = map[string]struct {
@@ -30,6 +30,9 @@ var purpose = map[string]struct {
 	"refresh_tokens.familyId":             {forQuery, "revocar la familia al detectar reutilización (CA-03 de la 003)"},
 	"refresh_tokens.userId":               {forQuery, "revocar todas las sesiones de una persona (baja, rotación)"},
 	"refresh_tokens.expiresAt_ttl":        {forTTL, "borrar refresh tokens vencidos"},
+	"auth_email_challenges.expiresAt_ttl": {forTTL, "borrar desafíos y trabajo de correo vencidos (spec 023)"},
+	"auth_email_challenges.dueAt_partial": {forQuery, "reclamar el próximo envío de correo pendiente (spec 023)"},
+	"auth_email_challenges.userId":        {forQuery, "purgar desafíos vinculados a la cuenta al darla de baja (spec 023)"},
 	"deletion_jobs.nextAttemptAt_partial": {forQuery, "reclamar los pasos de baja vencidos (worker); parcial: solo jobs por hacer"},
 	"deletion_jobs.userId":                {forQuery, "contar los pasos pendientes de una baja para quitar deletionPending"},
 	"users.email_unique":                  {forUnique, "una cuenta por correo; inicio de sesión por correo"},

@@ -34,11 +34,14 @@ type AccessClaims struct {
 	TokenID   string
 	SessionID string
 	IssuedAt  time.Time
+	// CredentialGeneration identifies which password the session authenticated with.
+	CredentialGeneration int64
 }
 
 type claims struct {
-	Role      string `json:"role"`
-	SessionID string `json:"sid,omitempty"`
+	Role                 string `json:"role"`
+	SessionID            string `json:"sid,omitempty"`
+	CredentialGeneration int64  `json:"cg,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -72,14 +75,20 @@ func (j *JWT) Issue(userID, role string) (string, error) {
 // IssueSession firma un token de acceso ligado a la sesión (familia de
 // refresh) sessionID, para poder revocarlo al cerrar esa sesión.
 func (j *JWT) IssueSession(userID, role, sessionID string) (string, error) {
+	return j.IssueSessionForGeneration(userID, role, sessionID, 0)
+}
+
+// IssueSessionForGeneration signs a session against a specific credential generation.
+func (j *JWT) IssueSessionForGeneration(userID, role, sessionID string, generation int64) (string, error) {
 	jti := make([]byte, 16)
 	if _, err := rand.Read(jti); err != nil {
 		return "", fmt.Errorf("security: generar jti: %w", err)
 	}
 	now := j.now().UTC()
 	c := claims{
-		Role:      role,
-		SessionID: sessionID,
+		Role:                 role,
+		SessionID:            sessionID,
+		CredentialGeneration: generation,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    Issuer,
 			Audience:  jwt.ClaimStrings{Audience},
@@ -110,11 +119,12 @@ func (j *JWT) Parse(token string) (AccessClaims, error) {
 		jwt.WithAudience(Audience),
 		jwt.WithTimeFunc(j.now),
 	)
-	if err != nil || c.Subject == "" || c.Role == "" || c.ID == "" || c.IssuedAt == nil {
+	if err != nil || c.Subject == "" || c.Role == "" || c.ID == "" || c.IssuedAt == nil || c.CredentialGeneration < 0 {
 		return AccessClaims{}, ErrInvalidToken
 	}
 	return AccessClaims{
 		UserID: c.Subject, Role: c.Role, ExpiresAt: c.ExpiresAt.Time,
 		TokenID: c.ID, SessionID: c.SessionID, IssuedAt: c.IssuedAt.Time,
+		CredentialGeneration: c.CredentialGeneration,
 	}, nil
 }

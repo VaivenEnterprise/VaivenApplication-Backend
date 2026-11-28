@@ -103,6 +103,34 @@ func TestAuthenticateWithoutCheckerKeepsBehavior(t *testing.T) {
 	}
 }
 
+func TestAuthenticateCredentialGeneration(t *testing.T) {
+	j := revJWT(t)
+	old, err := j.IssueSession("u1", "user", "old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	newer, err := j.IssueSessionForGeneration("u1", "user", "new", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dbErr error
+	check := func(_ context.Context, userID string, generation int64) (bool, error) {
+		return userID == "u1" && generation == 1, dbErr
+	}
+	ready := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	h := authenticateWithGeneration(j, nil, check, slog.Default())(ready)
+	if got := callProtected(h, old).Code; got != http.StatusUnauthorized {
+		t.Errorf("old generation returned %d", got)
+	}
+	if got := callProtected(h, newer).Code; got != http.StatusNoContent {
+		t.Errorf("current generation returned %d", got)
+	}
+	dbErr = errors.New("database down")
+	if got := callProtected(h, newer).Code; got != http.StatusServiceUnavailable {
+		t.Errorf("database unavailable returned %d", got)
+	}
+}
+
 func TestRequireRoleEmitsForbiddenEvent(t *testing.T) {
 	j := revJWT(t)
 	var buf bytes.Buffer

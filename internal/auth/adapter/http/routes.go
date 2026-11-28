@@ -28,11 +28,16 @@ type ModuleDeps struct {
 	// Revocations comprueba tokens revocados antes de vencer (spec 018,
 	// C-12); nil no comprueba nada.
 	Revocations RevocationChecker
+	// CredentialGeneration protects tokens after password reset, even while sending is disabled.
+	CredentialGeneration CredentialGenerationChecker
+	// Email is nil when the transactional email routes are disabled.
+	Email EmailService
 }
 
 // Module registra las rutas de auth, cuenta y usuarios bajo /api/v1 (RF-11).
 type Module struct {
 	h            handlers
+	email        emailHandlers
 	authenticate func(http.Handler) http.Handler
 	limit        func(http.Handler) http.Handler
 }
@@ -42,11 +47,13 @@ func NewModule(d ModuleDeps) (*Module, error) {
 	if d.Service == nil || d.Tokens == nil || d.Log == nil || d.Limiter == nil || d.LimitPerMinute <= 0 {
 		return nil, errors.New("auth: faltan dependencias del módulo HTTP")
 	}
+	dec := newDecoder()
 	return &Module{
-		h: handlers{svc: d.Service, dec: newDecoder(), log: d.Log, account: accountLimiter{
+		h: handlers{svc: d.Service, dec: dec, log: d.Log, account: accountLimiter{
 			primary: d.Limiter, fallback: d.LimiterFallback, limit: d.AccountLoginLimit,
 		}},
-		authenticate: AuthenticateWith(d.Tokens, d.Revocations, d.Log),
+		email:        newEmailHandlers(d, dec),
+		authenticate: authenticateWithGeneration(d.Tokens, d.Revocations, d.CredentialGeneration, d.Log),
 		limit: middleware.RateLimit(d.Limiter, d.LimiterFallback, middleware.RateLimitConfig{
 			Limit: d.LimitPerMinute, Window: time.Minute, KeyPrefix: "auth:",
 		}, d.Log),
@@ -60,7 +67,7 @@ func (m *Module) Name() string { return "auth" }
 // protegidas (llega por cmd/api/modules.go).
 func (m *Module) Authenticate() func(http.Handler) http.Handler { return m.authenticate }
 
-// Register monta las 8 rutas de api/paths/auth.yaml y users.yaml.
+// Register monta las rutas de api/paths/auth.yaml y users.yaml.
 func (m *Module) Register(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Use(m.limit)
@@ -69,6 +76,7 @@ func (m *Module) Register(r chi.Router) {
 		r.Post("/auth/refresh", m.h.refresh)
 	})
 	r.Post("/auth/logout", m.h.logout)
+	m.email.register(r, m.authenticate)
 
 	r.Group(func(r chi.Router) {
 		r.Use(m.authenticate)
