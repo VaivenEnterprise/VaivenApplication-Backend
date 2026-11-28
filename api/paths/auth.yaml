@@ -312,3 +312,133 @@ me:
         $ref: '../openapi.yaml#/components/responses/ServiceUnavailable'
       '500':
         $ref: '../openapi.yaml#/components/responses/InternalError'
+
+requestEmailVerification:
+  post:
+    tags: [auth]
+    operationId: requestEmailVerification
+    summary: Solicitar código de verificación de correo
+    description: Solicita un código para el correo registrado de la sesión actual.
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/RequestId'
+    responses:
+      '202':
+        description: Solicitud recibida.
+        headers:
+          X-Request-Id:
+            $ref: '../openapi.yaml#/components/headers/X-Request-Id'
+          Cache-Control:
+            schema:
+              type: string
+              const: no-store
+      '401':
+        $ref: '../openapi.yaml#/components/responses/Unauthorized'
+      '429':
+        $ref: '../openapi.yaml#/components/responses/RateLimited'
+      '500':
+        $ref: '../openapi.yaml#/components/responses/InternalError'
+      '503':
+        $ref: '../openapi.yaml#/components/responses/ServiceUnavailable'
+
+confirmEmailVerification:
+  post:
+    tags: [auth]
+    operationId: confirmEmailVerification
+    summary: Confirmar el correo
+    description: Confirma el correo registrado para la sesión actual con un código de un solo uso.
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/RequestId'
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/EmailVerificationConfirmRequest'
+    responses:
+      '204':
+        description: Correo confirmado.
+        headers:
+          X-Request-Id:
+            $ref: '../openapi.yaml#/components/headers/X-Request-Id'
+          Cache-Control:
+            schema:
+              type: string
+              const: no-store
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ValidationFailed'
+      '401':
+        $ref: '../openapi.yaml#/components/responses/Unauthorized'
+      '429':
+        $ref: '../openapi.yaml#/components/responses/RateLimited'
+      '500':
+        $ref: '../openapi.yaml#/components/responses/InternalError'
+      '503':
+        $ref: '../openapi.yaml#/components/responses/ServiceUnavailable'
+
+requestPasswordReset:
+  post:
+    tags: [auth]
+    operationId: requestPasswordReset
+    summary: Solicitar recuperación de contraseña
+    description: Si la cuenta es elegible, se enviará un código. La respuesta es la misma para todos los correos válidos.
+    security: []
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/RequestId'
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/PasswordResetRequest'
+    responses:
+      '202':
+        description: Solicitud recibida.
+        headers:
+          X-Request-Id:
+            $ref: '../openapi.yaml#/components/headers/X-Request-Id'
+          Cache-Control:
+            schema:
+              type: string
+              const: no-store
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ValidationFailed'
+      '429':
+        $ref: '../openapi.yaml#/components/responses/RateLimited'
+      '500':
+        $ref: '../openapi.yaml#/components/responses/InternalError'
+      '503':
+        $ref: '../openapi.yaml#/components/responses/ServiceUnavailable'
+
+confirmPasswordReset:
+  post:
+    tags: [auth]
+    operationId: confirmPasswordReset
+    summary: Restablecer la contraseña
+    description: Cambia la contraseña con un código de un solo uso y revoca las sesiones anteriores.
+    security: []
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/RequestId'
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/PasswordResetConfirmRequest'
+    responses:
+      '204':
+        description: Contraseña restablecida.
+        headers:
+          X-Request-Id:
+            $ref: '../openapi.yaml#/components/headers/X-Request-Id'
+          Cache-Control:
+            schema:
+              type: string
+              const: no-store
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ValidationFailed'
+      '429':
+        $ref: '../openapi.yaml#/components/responses/RateLimited'
+      '500':
+        $ref: '../openapi.yaml#/components/responses/InternalError'
+      '503':
+        $ref: '../openapi.yaml#/components/responses/ServiceUnavailable'

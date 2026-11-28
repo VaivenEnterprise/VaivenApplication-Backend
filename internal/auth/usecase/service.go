@@ -48,8 +48,9 @@ type Deps struct {
 	Pending PendingDeletions // nil = sin reanudación por marca
 	// Images y Notices ejecutan los jobs de la bandeja (borrar una foto, avisar
 	// a una contraparte). nil = ese tipo de job falla y se reintenta.
-	Images  ImageDestroyer
-	Notices NoticeSender
+	Images       ImageDestroyer
+	Notices      NoticeSender
+	EmailErasure EmailErasure
 }
 
 // Service implementa los casos de uso de la cuenta.
@@ -113,7 +114,7 @@ func (s *Service) issueSession(ctx context.Context, u domain.User, familyID stri
 		}
 		familyID = id
 	}
-	access, err := s.d.Access.IssueSession(u.ID, string(u.Role), familyID)
+	access, err := s.d.Access.IssueSessionForGeneration(u.ID, string(u.Role), familyID, u.CredentialGeneration)
 	if err != nil {
 		return Tokens{}, fmt.Errorf("auth: emitir token de acceso: %w", err)
 	}
@@ -123,11 +124,12 @@ func (s *Service) issueSession(ctx context.Context, u domain.User, familyID stri
 	}
 	now := s.now()
 	if err := s.d.Refresh.Create(ctx, domain.RefreshToken{
-		UserID:    u.ID,
-		FamilyID:  familyID,
-		TokenHash: hash,
-		ExpiresAt: now.Add(s.d.RefreshTTL),
-		CreatedAt: now,
+		UserID:               u.ID,
+		FamilyID:             familyID,
+		TokenHash:            hash,
+		ExpiresAt:            now.Add(s.d.RefreshTTL),
+		CreatedAt:            now,
+		CredentialGeneration: u.CredentialGeneration,
 	}); err != nil {
 		return Tokens{}, fmt.Errorf("auth: guardar refresh token: %w", err)
 	}

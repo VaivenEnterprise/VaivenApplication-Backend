@@ -7,14 +7,15 @@ import "time"
 // que nacen de un mismo inicio de sesión comparten FamilyID: reutilizar uno ya
 // usado revoca la familia entera (RF-05).
 type RefreshToken struct {
-	ID        string
-	UserID    string
-	FamilyID  string
-	TokenHash string
-	ExpiresAt time.Time
-	UsedAt    *time.Time
-	RevokedAt *time.Time
-	CreatedAt time.Time
+	ID                   string
+	UserID               string
+	FamilyID             string
+	TokenHash            string
+	ExpiresAt            time.Time
+	UsedAt               *time.Time
+	RevokedAt            *time.Time
+	CreatedAt            time.Time
+	CredentialGeneration int64
 }
 
 // Usable indica si el token aún puede canjearse en el instante now: no fue
