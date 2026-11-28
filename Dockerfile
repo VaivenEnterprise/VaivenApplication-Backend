@@ -17,7 +17,7 @@
 # `toolchain` de go.mod.
 
 # --- Etapa 1: compilación ---------------------------------------------------
-FROM --platform=$BUILDPLATFORM golang:1.26.11@sha256:957952ae74dc010608717144399a59a2c6e82ea03d63be1c7ff6577c5a135f93 AS build
+FROM --platform=$BUILDPLATFORM golang:1.26.11@sha256:6e59e17a20f13c102e49d82dffab66d41cffe6c266b225d82794328aea859ab5 AS build
 WORKDIR /src
 
 # Dependencias primero, para aprovechar la caché de capas.
