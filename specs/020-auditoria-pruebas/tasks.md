@@ -110,3 +110,9 @@
   - Agente: `devops-mcp` · Dueño: BE-B · Depende de: Fase 1 fusionada (y, para la bitácora, las fases 2 y 3)
   - Aceptación: al fusionar en `develop`, `deploy-staging.yml` despliega staging; humo por HTTPS en verde; primera ejecución de Actions del fuzzing nocturno y del ZAP autenticado en verde (o con hallazgos registrados); CA-16 (sin diferencias en `openapi.yaml` ni `api/paths/`); `memoria.md` actualizada con la etiqueta `[BE-B]`
   - Refs: Art. XIII.5, RNF-01
+
+- [x] **T021** [P] Matar mutantes de `internal/sanctions/domain` (corrida de mutación 45048990555)
+  - Archivos: `internal/sanctions/domain/sanction_mutation_test.go`
+  - Agente: `qa-go` · Dueño: BE-B · Depende de: ninguna
+  - Aceptación: eficacia de mutación de `internal/sanctions/domain` ≥ 90 % (antes 73,7 %); sin cambios de código de producción
+  - Refs: spec 017 T010
