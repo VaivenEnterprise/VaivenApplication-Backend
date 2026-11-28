@@ -209,7 +209,7 @@ if $ROLLBACK; then
     exit $?
 fi
 
-# 1. Arquitectura de la VM (amd64 en B2ats_v2, arm64 en B2pts_v2).
+# 1. Arquitectura de la VM (amd64 en B2ats_v2; arm64 en las Ampere B*ps_v2).
 case "$(ssh_vm 'uname -m' </dev/null)" in
     x86_64) ARCH=amd64 ;;
     aarch64) ARCH=arm64 ;;

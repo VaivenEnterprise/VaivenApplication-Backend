@@ -68,7 +68,13 @@ function verifyPilot(arm, defaults) {
   assert.equal(networkProfile.networkInterfaces.length, 1);
   assert.equal(networkProfile.networkInterfaces[0].properties.deleteOption, 'Delete');
   assert.equal(networkProfile.networkInterfaces[0].id, "[parameters('nicId')]");
-  assert.deepEqual(securityProfile, { securityType: 'TrustedLaunch', uefiSettings: { secureBootEnabled: true, vTpmEnabled: true } });
+  // pilot-vm.bicep (compartido con ha.bicep) lo hace condicional; el piloto no pasa securityType y queda en TrustedLaunch.
+  assert.equal(
+    securityProfile,
+    "[if(equals(parameters('securityType'), 'TrustedLaunch'), createObject('securityType', 'TrustedLaunch', 'uefiSettings', createObject('secureBootEnabled', true(), 'vTpmEnabled', true())), null())]"
+  );
+  assert.equal(pilotVm.properties.template.parameters.securityType.defaultValue, 'TrustedLaunch');
+  assert.equal(pilotVm.properties.parameters.securityType, undefined, 'el piloto x86 debe conservar Trusted Launch');
 
   const lbResources = Object.values(pilotLoadBalancer.properties.template.resources);
   assert.equal(lbResources.length, 2);
