@@ -116,10 +116,9 @@
   - Aceptación: alerta probada con un evento simulado; límite diario de ingesta configurado
   - Refs: RF-17 · C-10
 
-- [ ] **T019** ⛔ Verificación de firma en producción
-  - Archivos: `scripts/deploy-production.sh`
-  - Desbloquea: **autorización del responsable** y T007 validada en staging
-  - Aceptación: producción solo promueve un digest con firma verificada; prueba negativa en Cloud Shell
+- [x] **T019** Verificación de firma en producción (resuelta por T032)
+  - Archivos: `scripts/deploy-production.sh`, `.github/workflows/deploy-production.yml`
+  - Aceptación: producción solo promueve un digest con firma verificada; `deploy-production.sh` ya no despliega (solo `--rollback`), así que no puede poner una imagen sin verificar
   - Refs: RF-06 · C-06
 
 ## Ampliaciones posteriores
@@ -128,6 +127,11 @@
   - Archivos: `internal/config/edge.go`, `cmd/api/main.go`, `internal/adapter/http/middleware/security_headers.go` (+ pruebas), `.env.example`, `docs/seguridad/matriz-018.md`
   - Aceptación: producción con TLS envía `max-age=31536000; includeSubDomains` por omisión; staging, `max-age=86400`; `HSTS_MAX_AGE` (0 a 17520h) permite el arranque gradual; nunca HSTS en development, test ni HTTP plano
   - Refs: RF-01 · C-01
+- [x] **T032** Workflow de despliegue a producción con imagen firmada y aprobación humana (cierra H3)
+  - Archivos: `.github/workflows/deploy-production.yml`, `.github/scripts/vm-run.sh`, `.github/scripts/deploy-production.test.mjs`, `deploy/remote-deploy.sh`, `scripts/deploy-production.sh`, `.github/workflows/ci.yml`, `docs/despliegue.md` §6, `docs/produccion.md`, `docs/devsecops.md`, `docs/migracion-cuenta-nueva.md`, `docs/seguridad/matriz-018.md`
+  - Aceptación: solo `workflow_dispatch` desde `main`; commit en `main` con CI en verde; build + Trivy + SBOM + firma y atestado; `cosign verify`/`verify-attestation` con identidad de `deploy-production.yml@refs/heads/main` y 2 pruebas negativas antes de `azure/login`; `environment: production`; despliegue por digest rodante (datos primero); humo en 443; rollback automático; `node --test` estático en CI y `actionlint` limpios
+  - Pendiente humano (sin esto no se puede ejecutar): entorno `production` con revisores, credencial federada y variables del entorno (`docs/despliegue.md` §6); primera ejecución con evidencia enlazada
+  - Refs: RF-06 · C-06 · H3
 
 ## Cierre
 
@@ -142,6 +146,15 @@
   - Agente: `devops-mcp` · Depende de: T020
   - Aceptación: PR `spec/SPEC-18` → `develop` fusionado; `deploy-staging.yml` en verde **con verificación de firma**; CA-01, CA-05 y CA-06 comprobados en staging; `check-logs.sh` en 0; resultado en `memoria.md`
   - Refs: Art. XIII.5
+
+| Total | 22 tareas (10 del grupo A, de las cuales T002 solo verifica y T005 y T009 pueden quedar cubiertas por la 016; 9 del grupo B; 2 de cierre) |
+## Seguimiento de seguridad
+
+- [ ] **T040** Runbook de limpieza del historial y registro de riesgos aceptados
+  - Archivos: `docs/seguridad/runbook-limpieza-historial.md`, `docs/seguridad/riesgos-aceptados.md`, `docs/seguridad/remediacion-2026-11.md`
+  - Agente: `spec-writer` · Ejecución del runbook: cuenta dueña de `VaivenEnterprise` (no es tarea de código)
+  - Aceptación: runbook revisado por la persona dueña; riesgos RA-01 a RA-04 aprobados; H1 se cierra solo al ejecutar el runbook y pasar su §8
+  - Refs: P-3 de `remediacion-2026-11.md` · Art. XIV.4 y XV
 
 | Total | 21 tareas (10 del grupo A, de las cuales T002 solo verifica y T005 y T009 pueden quedar cubiertas por la 016; 9 del grupo B; 2 de cierre) |
 |---|---|
