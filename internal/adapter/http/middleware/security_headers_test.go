@@ -64,7 +64,19 @@ func TestSecurityHeadersHSTSOnlyOverTLSWhenConfigured(t *testing.T) {
 		t.Error("nunca HSTS por HTTP")
 	}
 	if h := headersFor(t, SecurityHeadersConfig{}, plainOK, tlsReq); h.Get("Strict-Transport-Security") != "" {
-		t.Error("sin configurar (producción) no hay HSTS")
+		t.Error("sin configurar no hay HSTS")
+	}
+}
+
+func TestSecurityHeadersHSTSProductionIncludesSubDomains(t *testing.T) {
+	tlsReq := func(r *http.Request) { r.TLS = &tls.ConnectionState{} }
+	cfg := SecurityHeadersConfig{HSTSMaxAge: HSTSProductionMaxAge, HSTSIncludeSubDomains: true}
+	got := headersFor(t, cfg, plainOK, tlsReq).Get("Strict-Transport-Security")
+	if got != "max-age=31536000; includeSubDomains" {
+		t.Errorf("HSTS = %q", got)
+	}
+	if h := headersFor(t, cfg, plainOK, nil); h.Get("Strict-Transport-Security") != "" {
+		t.Error("nunca HSTS por HTTP")
 	}
 }
 

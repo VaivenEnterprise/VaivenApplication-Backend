@@ -126,6 +126,10 @@
 - [x] **T031** Puerta de mutación determinista en `internal/reco/domain/model`
   - Archivos: `scripts/mutation.sh`
   - Aceptación: las pruebas del paquete duran ~0,1 s, así que con el coeficiente 5 el límite era menor que compilar cada mutante y los 147 agotaban el tiempo (0 % de eficacia, intermitente); `MUTATION_TIMEOUT_OVERRIDES` (por omisión `internal/reco/domain/model=30`) da 126 eliminados y 21 vivos (85,7 %) sin agotados; si todos los mutantes de un paquete agotan el tiempo, el resumen dice «sin señal» y la puerta falla con un mensaje explícito
+- [x] **T030** HSTS en producción configurable (`HSTS_MAX_AGE`)
+  - Archivos: `internal/config/edge.go`, `cmd/api/main.go`, `internal/adapter/http/middleware/security_headers.go` (+ pruebas), `.env.example`, `docs/seguridad/matriz-018.md`
+  - Aceptación: producción con TLS envía `max-age=31536000; includeSubDomains` por omisión; staging, `max-age=86400`; `HSTS_MAX_AGE` (0 a 17520h) permite el arranque gradual; nunca HSTS en development, test ni HTTP plano
+  - Refs: RF-01 · C-01
 - [x] **T032** Workflow de despliegue a producción con imagen firmada y aprobación humana (cierra H3)
   - Archivos: `.github/workflows/deploy-production.yml`, `.github/scripts/vm-run.sh`, `.github/scripts/deploy-production.test.mjs`, `deploy/remote-deploy.sh`, `scripts/deploy-production.sh`, `.github/workflows/ci.yml`, `docs/despliegue.md` §6, `docs/produccion.md`, `docs/devsecops.md`, `docs/migracion-cuenta-nueva.md`, `docs/seguridad/matriz-018.md`
   - Aceptación: solo `workflow_dispatch` desde `main`; commit en `main` con CI en verde; build + Trivy + SBOM + firma y atestado; `cosign verify`/`verify-attestation` con identidad de `deploy-production.yml@refs/heads/main` y 2 pruebas negativas antes de `azure/login`; `environment: production`; despliegue por digest rodante (datos primero); humo en 443; rollback automático; `node --test` estático en CI y `actionlint` limpios
