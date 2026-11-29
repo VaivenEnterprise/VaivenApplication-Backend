@@ -215,6 +215,7 @@ func (m *Module) list(w http.ResponseWriter, r *http.Request) {
 		}
 		after = id
 	}
+	// nosemgrep: vaiven-handler-id-without-authenticated-user -- calificaciones recibidas: lista pública por diseño
 	page, err := m.svc.List(r.Context(), chi.URLParam(r, "id"), after, limit)
 	if err != nil {
 		m.fail(w, r, err)
