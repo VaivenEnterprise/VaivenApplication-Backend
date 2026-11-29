@@ -1,0 +1,372 @@
+# Despliegue a PRODUCCIÓN (spec 018, T032; cierra la alta H3). Ver docs/despliegue.md
+# §«Producción» y docs/migracion-cuenta-nueva.md §9.
+#
+# Reglas que este workflow impone (y que .github/scripts/deploy-production.test.mjs
+# comprueba en CI):
+#   - solo se dispara a mano y desde la rama main;
+#   - el commit debe estar en main y tener CI en verde;
+#   - la imagen se construye aquí, se escanea (Trivy), se firma sin llaves y su SBOM
+#     se atesta; se identifica por DIGEST, nunca por etiqueta;
+#   - antes de tocar Azure se verifica firma y atestado con la identidad de ESTE
+#     workflow en refs/heads/main (más dos pruebas negativas);
+#   - el job que despliega usa `environment: production`: GitHub exige los
+#     revisores del entorno, y el inicio de sesión OIDC con Azure usa la credencial
+#     federada del entorno production (variables del entorno, distintas de staging);
+#   - rodante, la VM de datos primero; humo HTTPS en :443; si algo falla se revierte.
+name: Deploy production
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'deploy: construir, firmar y desplegar el commit; rollback: la imagen anterior de las VMs'
+        type: choice
+        options: [deploy, rollback]
+        default: deploy
+      commit:
+        description: 'Commit (hex, 7 a 40 caracteres) ya fusionado en main; vacío = la punta de main'
+        type: string
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  COSIGN_VERSION: v3.1.4
+  # Identidad que debe tener la firma: SOLO este workflow, ejecutado desde main.
+  SIGNER_IDENTITY_REGEXP: '^https://github\.com/VaivenEnterprise/VaivenApplication-Backend/\.github/workflows/deploy-production\.yml@refs/heads/main$'
+  SIGNER_ISSUER: https://token.actions.githubusercontent.com
+  API_PORT: '443'
+
+jobs:
+  prepare:
+    name: Prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      action: ${{ steps.resolve.outputs.action }}
+      sha: ${{ steps.resolve.outputs.sha }}
+      tag: ${{ steps.resolve.outputs.tag }}
+      image: ${{ steps.resolve.outputs.image }}
+    steps:
+      - id: resolve
+        name: Resolve commit and check it is in main with green CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ github.ref }}
+          INPUT_ACTION: ${{ inputs.action }}
+          INPUT_COMMIT: ${{ inputs.commit }}
+          DISPATCH_SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [ "$REF" = refs/heads/main ] || { echo "::error::Producción solo se despliega desde main (ref: $REF)"; exit 1; }
+          action=$INPUT_ACTION
+          sha=$DISPATCH_SHA
+          if [ "$action" = deploy ]; then
+            if [ -n "$INPUT_COMMIT" ]; then
+              case "$INPUT_COMMIT" in *[!0-9a-f]*) echo "::error::el commit debe ser hexadecimal"; exit 1 ;; esac
+              [ "${#INPUT_COMMIT}" -ge 7 ] || { echo "::error::usa al menos 7 caracteres del commit"; exit 1; }
+              sha=$(gh api "repos/$REPO/commits/$INPUT_COMMIT" --jq '.sha')
+            fi
+            case "$sha" in *[!0-9a-f]*|'') echo "::error::SHA inválido"; exit 1 ;; esac
+            # El commit debe estar ya en main (behind = antepasado de main).
+            status=$(gh api "repos/$REPO/compare/main...$sha" --jq '.status')
+            case "$status" in
+              behind|identical) echo "::notice::$sha está en main ($status)" ;;
+              *) echo "::error::$sha no está en main ($status): producción solo despliega lo fusionado"; exit 1 ;;
+            esac
+            # Y debe tener CI en verde (por push).
+            ok=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$sha&event=push&status=success" --jq '.total_count')
+            [ "$ok" -gt 0 ] || { echo "::error::$sha no tiene una ejecución de CI en verde por push"; exit 1; }
+          fi
+          owner=$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')
+          {
+            echo "action=$action"
+            echo "sha=$sha"
+            echo "tag=${sha:0:7}"
+            echo "image=ghcr.io/$owner/vaiven-api"
+          } >>"$GITHUB_OUTPUT"
+
+  build:
+    name: Build, scan and sign image
+    needs: prepare
+    if: needs.prepare.outputs.action == 'deploy'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+      id-token: write # firma sin llaves (Sigstore)
+      issues: write # alerta A5 (spec 018, C-10)
+    outputs:
+      digest: ${{ steps.digest.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+      - name: Build and push image to GHCR
+        env:
+          IMAGE_PLATFORM: ${{ vars.IMAGE_PLATFORM || 'linux/amd64' }}
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+          IMAGE: ${{ needs.prepare.outputs.image }}
+          # Etiqueta propia de producción: nunca se reutiliza la imagen que firmó
+          # staging (otra identidad). Repetir el mismo commit reutiliza esta.
+          REG_TAG: prod-${{ needs.prepare.outputs.tag }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          if docker manifest inspect "$IMAGE:$REG_TAG" >/dev/null 2>&1; then
+            echo "::notice::$IMAGE:$REG_TAG ya existe; no se recompila"
+            exit 0
+          fi
+          docker build --platform "$IMAGE_PLATFORM" \
+            --build-arg "APP_VERSION=$TAG" \
+            --label "org.opencontainers.image.source=$REPO_URL" \
+            --label "org.opencontainers.image.revision=$SHA" \
+            -t "$IMAGE:$REG_TAG" .
+          docker push "$IMAGE:$REG_TAG"
+          echo "Imagen: \`$IMAGE:$REG_TAG\`" >>"$GITHUB_STEP_SUMMARY"
+      - id: digest
+        name: Resolve immutable digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+          IMAGE: ${{ needs.prepare.outputs.image }}
+          REG_TAG: prod-${{ needs.prepare.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin >/dev/null
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          digest=$(docker buildx imagetools inspect "$IMAGE:$REG_TAG" --format '{{.Manifest.Digest}}')
+          case "$digest" in sha256:[0-9a-f]*) ;; *) echo "::error::digest inválido: $digest"; exit 1 ;; esac
+          echo "digest=$digest" >>"$GITHUB_OUTPUT"
+          echo "Digest: \`$IMAGE@$digest\`" >>"$GITHUB_STEP_SUMMARY"
+      - name: Scan image by digest (critical and high with fix)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ github.token }}
+        with:
+          version: v0.70.0
+          image-ref: ${{ needs.prepare.outputs.image }}@${{ steps.digest.outputs.digest }}
+          scan-type: image
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          trivyignores: .trivyignore.yaml
+          exit-code: '1'
+          format: table
+      - name: Generate SBOM (CycloneDX) by digest
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ github.token }}
+        with:
+          version: v0.70.0
+          skip-setup-trivy: true
+          image-ref: ${{ needs.prepare.outputs.image }}@${{ steps.digest.outputs.digest }}
+          scan-type: image
+          format: cyclonedx
+          output: sbom.cdx.json
+          exit-code: '0'
+      - name: Critical vulnerability (alert A5)
+        if: failure() && steps.digest.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALERT_SUMMARY: A5-critical-vulnerability [critical]
+          ALERT_ENV: production
+          ALERT_ASSIGNEES: ${{ vars.ALERT_ASSIGNEES }}
+          ALERT_REPOSITORY: ${{ vars.ALERT_REPOSITORY }}
+          ALERT_REPO_TOKEN: ${{ secrets.ALERT_REPO_TOKEN }}
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          echo "msg=security_event event=supply_chain.critical_vulnerability severity=critical result=blocked" | tee -a "$GITHUB_STEP_SUMMARY"
+          bash scripts/notify-alert.sh || true
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+      - name: Sign image and attest SBOM (keyless, by digest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+          REF: ${{ needs.prepare.outputs.image }}@${{ steps.digest.outputs.digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | cosign login ghcr.io -u "$ACTOR" --password-stdin >/dev/null
+          cosign sign --yes "$REF"
+          cosign attest --yes --type cyclonedx --predicate sbom.cdx.json "$REF"
+          echo "Firmada y con SBOM atestado: \`$REF\`" >>"$GITHUB_STEP_SUMMARY"
+      - name: Upload SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-production-${{ needs.prepare.outputs.tag }}
+          path: sbom.cdx.json
+          retention-days: 90
+
+  deploy:
+    name: Deploy to production VMs
+    needs: [prepare, build]
+    if: >-
+      always() && needs.prepare.result == 'success' &&
+      (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.prepare.outputs.action == 'rollback'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    # Aprobación humana: los revisores obligatorios del entorno (Settings ->
+    # Environments -> production) deben aprobar antes de que este job arranque.
+    # También selecciona la credencial federada de Azure y las variables del entorno.
+    environment:
+      name: production
+      url: https://${{ vars.AZURE_HOST }}/api/v1/meta
+    permissions:
+      contents: read
+      id-token: write
+      packages: read
+      issues: write # alerta A6 (spec 018, C-10)
+    env:
+      AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      AZURE_VM_NAMES: ${{ vars.AZURE_VM_NAMES }}
+      AZURE_HOST: ${{ vars.AZURE_HOST }}
+    steps:
+      - name: Check production variables
+        shell: bash
+        run: |
+          set -euo pipefail
+          for v in AZURE_RESOURCE_GROUP AZURE_VM_NAMES AZURE_HOST; do
+            [ -n "${!v}" ] || { echo "::error::falta la variable $v en el entorno production"; exit 1; }
+          done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.action == 'deploy' && needs.prepare.outputs.sha || github.sha }}
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        if: needs.prepare.outputs.action == 'deploy'
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+      - name: Verify signature, signer identity and SBOM attestation
+        if: needs.prepare.outputs.action == 'deploy'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+          REF: ${{ needs.prepare.outputs.image }}@${{ needs.build.outputs.digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$REF" in *@sha256:[0-9a-f]*) ;; *) echo "::error::sin digest: no se despliega por etiqueta"; exit 1 ;; esac
+          printf '%s' "$GH_TOKEN" | cosign login ghcr.io -u "$ACTOR" --password-stdin >/dev/null
+          cosign verify "$REF" \
+            --certificate-identity-regexp "$SIGNER_IDENTITY_REGEXP" \
+            --certificate-oidc-issuer "$SIGNER_ISSUER" >/dev/null
+          cosign verify-attestation "$REF" --type cyclonedx \
+            --certificate-identity-regexp "$SIGNER_IDENTITY_REGEXP" \
+            --certificate-oidc-issuer "$SIGNER_ISSUER" >/dev/null
+          # Prueba negativa: la misma imagen con OTRA identidad debe rechazarse.
+          if cosign verify "$REF" --certificate-identity "https://github.com/otra-org/otro-repo/.github/workflows/x.yml@refs/heads/main" \
+            --certificate-oidc-issuer "$SIGNER_ISSUER" >/dev/null 2>&1; then
+            echo "::error::la verificación aceptó otra identidad"; exit 1
+          fi
+          # Prueba negativa: una imagen pública que NO firmó este workflow debe rechazarse.
+          if cosign verify docker.io/library/busybox:1.37 \
+            --certificate-identity-regexp "$SIGNER_IDENTITY_REGEXP" \
+            --certificate-oidc-issuer "$SIGNER_ISSUER" >/dev/null 2>&1; then
+            echo "::error::la verificación aceptó una imagen sin nuestra firma"; exit 1
+          fi
+          echo "Firma verificada (identidad de este workflow en main) y SBOM atestado: \`$REF\`" >>"$GITHUB_STEP_SUMMARY"
+      - name: Signature verification failed (alert A6)
+        if: failure() && needs.prepare.outputs.action == 'deploy'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALERT_SUMMARY: A6-signature-failure [critical]
+          ALERT_ENV: production
+          ALERT_ASSIGNEES: ${{ vars.ALERT_ASSIGNEES }}
+          ALERT_REPOSITORY: ${{ vars.ALERT_REPOSITORY }}
+          ALERT_REPO_TOKEN: ${{ secrets.ALERT_REPO_TOKEN }}
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          echo "msg=security_event event=supply_chain.signature_failed severity=critical result=blocked" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "::error::Alerta A6: la imagen no pasó la verificación de firma; no se desplegó (docs/seguridad/respuesta-incidentes.md)"
+          bash scripts/notify-alert.sh || true
+      - name: Azure login (OIDC, entorno production, sin secreto)
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - id: rollout
+        name: Run deploy/remote-deploy.sh on the VMs (data first, rolling)
+        env:
+          MODE: ${{ needs.prepare.outputs.action }}
+          ENV_NAME: production
+          VM_NAMES: ${{ env.AZURE_VM_NAMES }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          PULL_IMAGE: ${{ needs.prepare.outputs.action == 'deploy' && format('{0}@{1}', needs.prepare.outputs.image, needs.build.outputs.digest) || '' }}
+          REGISTRY_USER: ${{ github.actor }}
+          # Token del job (packages: read): caduca al terminar el job.
+          REGISTRY_TOKEN: ${{ github.token }}
+          ONLY_VMS: ${{ env.AZURE_VM_NAMES }}
+          DEPLOYED_FILE: ${{ runner.temp }}/deployed-vms
+        shell: bash
+        run: bash .github/scripts/vm-run.sh
+      - id: smoke
+        name: Smoke (HTTPS :443)
+        env:
+          BASE: https://${{ env.AZURE_HOST }}
+          MODE: ${{ needs.prepare.outputs.action }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          get() { curl -fsS --max-time 10 --retry 3 --retry-all-errors --retry-delay 3 "$BASE$1"; }
+          get /healthz | jq -e '.status == "ok"' >/dev/null
+          get /readyz | jq -e '.status == "ready"' >/dev/null
+          meta=$(get /api/v1/meta)
+          printf '%s\n' "$meta" | jq -e '.environment == "production"' >/dev/null
+          version=$(printf '%s\n' "$meta" | jq -r '.version')
+          if [ "$MODE" = deploy ] && [ "$version" != "$TAG" ]; then
+            echo "::error::/api/v1/meta devuelve $version y se esperaba $TAG"
+            exit 1
+          fi
+          echo "Humo OK en $BASE: versión \`$version\`" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Automatic rollback (deploy or smoke failed)
+        if: >-
+          always() && needs.prepare.outputs.action == 'deploy' &&
+          (steps.rollout.outcome == 'failure' || steps.smoke.outcome == 'failure')
+        env:
+          MODE: rollback
+          ENV_NAME: production
+          VM_NAMES: ${{ env.AZURE_VM_NAMES }}
+          DEPLOYED_FILE: ${{ runner.temp }}/deployed-vms
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Solo se revierten las VMs que quedaron con la versión nueva; una VM que
+          # ya volvió sola a la anterior no se toca (evita invertir previous/current).
+          if [ ! -s "$DEPLOYED_FILE" ]; then
+            echo "::warning::ninguna VM quedó con la versión nueva; nada que revertir"
+            exit 0
+          fi
+          ONLY_VMS=$(tr '\n' ' ' <"$DEPLOYED_FILE") bash .github/scripts/vm-run.sh
+          echo "::error::Despliegue fallido: se revirtió a la versión anterior en: $(tr '\n' ' ' <"$DEPLOYED_FILE")"
+          exit 1
+      - name: Azure logout
+        if: always()
+        shell: bash
+        run: az logout || true
