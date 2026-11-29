@@ -322,8 +322,8 @@ func assertError(t *testing.T, rec *httptest.ResponseRecorder, status int, code 
 // TestEveryOperationIsClassified: la tabla y el contrato coinciden (CA-09).
 func TestEveryOperationIsClassified(t *testing.T) {
 	ops := contractOperations(t)
-	if len(ops) < 69 {
-		t.Fatalf("el contrato tiene %d operaciones; se esperaban al menos 69", len(ops))
+	if len(ops) < 73 {
+		t.Fatalf("el contrato tiene %d operaciones; se esperaban al menos 73", len(ops))
 	}
 	seen := map[string]bool{}
 	for _, op := range ops {
@@ -402,7 +402,7 @@ func TestProtectedOperationsRequireSession(t *testing.T) {
 			})
 		}
 	}
-	if protected < 60 {
+	if protected < 64 {
 		t.Fatalf("solo %d operaciones protegidas; ¿se leyó mal el contrato?", protected)
 	}
 }
