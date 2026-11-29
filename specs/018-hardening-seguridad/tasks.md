@@ -122,6 +122,13 @@
   - Aceptación: producción solo promueve un digest con firma verificada; prueba negativa en Cloud Shell
   - Refs: RF-06 · C-06
 
+## Ampliaciones posteriores
+
+- [x] **T030** HSTS en producción configurable (`HSTS_MAX_AGE`)
+  - Archivos: `internal/config/edge.go`, `cmd/api/main.go`, `internal/adapter/http/middleware/security_headers.go` (+ pruebas), `.env.example`, `docs/seguridad/matriz-018.md`
+  - Aceptación: producción con TLS envía `max-age=31536000; includeSubDomains` por omisión; staging, `max-age=86400`; `HSTS_MAX_AGE` (0 a 17520h) permite el arranque gradual; nunca HSTS en development, test ni HTTP plano
+  - Refs: RF-01 · C-01
+
 ## Cierre
 
 - [ ] **T020** Revisión de conformidad y matriz de nivel de seguridad
