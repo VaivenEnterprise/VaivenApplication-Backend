@@ -87,6 +87,7 @@ opencode          # desde la raíz de este repositorio
 |---|---|---|---|
 | `APP_ENV` | No | `development` | `development`, `test`, `staging` o `production` (logs en JSON solo en `production`) |
 | `APP_VERSION` | No | `dev` | Versión que muestra `/api/v1/meta` si el build no inyecta otra |
+| `APP_SEMVER` | No | vacío | Versión semántica `X.Y.Z` (ver `CHANGELOG.md`); si es válida, `/api/v1/meta` la añade en `semver`; si falta o es inválida, se omite |
 | `HTTP_ADDR` | No | `:8080` | Dirección de escucha |
 | `HTTP_READ_TIMEOUT` / `HTTP_WRITE_TIMEOUT` | No | `10s` / `15s` | Duraciones de Go (`500ms`, `10s`, `1m`) |
 | `SHUTDOWN_TIMEOUT` | No | `15s` | Espera máxima del cierre ordenado |
