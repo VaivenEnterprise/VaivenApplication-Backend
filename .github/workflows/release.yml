@@ -1,0 +1,95 @@
+# Publicación de una versión semántica (spec 018, gestión de releases).
+# Política: docs/devsecops.md §Versionado y publicaciones. Notas: CHANGELOG.md.
+#
+# Manual y solo desde main. No compila ni despliega: crea el tag anotado de la
+# versión (por la API de GitHub, sobre el commit exacto de main) y el GitHub
+# Release con las notas de su sección del CHANGELOG. El despliegue a producción
+# sigue siendo deploy-production.yml, con su aprobación humana.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versión semántica sin la v (por ejemplo 1.0.0 o 1.1.0-rc.1). Debe existir en CHANGELOG.md con fecha'
+        type: string
+        required: true
+
+permissions: {}
+
+# Una publicación a la vez; nunca se corta una a medias.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Tag y GitHub Release
+    # El workflow solo corre desde main; la comprobación se repite dentro del job.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Validate version and branch
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Solo se publica desde main."; exit 1
+          fi
+          re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+          if ! printf '%s' "$VERSION" | grep -Eq "$re"; then
+            echo "::error::«$VERSION» no es una versión semántica X.Y.Z (sin la v)."; exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Extract release notes from CHANGELOG
+        run: |
+          set -euo pipefail
+          # Cabecera exigida: «## [X.Y.Z] - AAAA-MM-DD» (la fecha real; «Propuesta» no vale).
+          esc=$(printf '%s' "$VERSION" | sed 's/[.+]/\\&/g')
+          if ! grep -Eq "^## \[$esc\] - [0-9]{4}-[0-9]{2}-[0-9]{2}\$" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md no tiene la sección «## [$VERSION] - AAAA-MM-DD» (con fecha) en main."; exit 1
+          fi
+          awk -v v="$VERSION" '
+            BEGIN { start = "## [" v "] - " }
+            index($0, start) == 1 { on = 1; next }
+            on && /^## / { exit }
+            on && /^\[[^]]+\]: / { next }
+            on { print }
+          ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if [ "$(tr -d '[:space:]' < "$RUNNER_TEMP/notes.md" | wc -c)" -lt 20 ]; then
+            echo "::error::La sección de $VERSION del CHANGELOG está vacía."; exit 1
+          fi
+      - name: Create annotated tag
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          if gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "::error::El tag $tag ya existe; las versiones publicadas no se mueven."; exit 1
+          fi
+          # Tag anotado creado por la API de GitHub (sin llave local); GitHub lo
+          # marca «Verified» cuando puede firmarlo con su propia llave.
+          obj=$(gh api "repos/$GH_REPO/git/tags" -X POST \
+            -f tag="$tag" -f message="Versión $VERSION" -f object="$SHA" -f type=commit \
+            --jq .sha)
+          gh api "repos/$GH_REPO/git/refs" -X POST -f ref="refs/tags/$tag" -f sha="$obj" >/dev/null
+          echo "Tag \`$tag\` -> \`$SHA\`" >>"$GITHUB_STEP_SUMMARY"
+      - name: Create GitHub Release
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          flags=""
+          case "$VERSION" in *-*) flags="--prerelease" ;; esac
+          # shellcheck disable=SC2086
+          gh release create "$tag" --verify-tag --title "VAIVÉN API $tag" \
+            --notes-file "$RUNNER_TEMP/notes.md" $flags
+          echo "Release: $(gh release view "$tag" --json url --jq .url)" >>"$GITHUB_STEP_SUMMARY"

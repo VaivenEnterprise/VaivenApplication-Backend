@@ -28,10 +28,12 @@ COPY cmd ./cmd
 COPY internal ./internal
 
 ARG APP_VERSION=dev
+# Versión semántica opcional (X.Y.Z); vacía en las compilaciones por commit.
+ARG APP_SEMVER=
 ARG TARGETOS
 ARG TARGETARCH
 RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} \
-    go build -trimpath -ldflags "-s -w -X main.version=${APP_VERSION}" \
+    go build -trimpath -ldflags "-s -w -X main.version=${APP_VERSION} -X main.semver=${APP_SEMVER}" \
     -o /out/api ./cmd/api
 
 # Utilidades de administración (check-services, indexes, seed, create-admin;
