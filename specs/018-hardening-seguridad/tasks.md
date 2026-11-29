@@ -142,4 +142,13 @@
   - Refs: Art. XIII.5
 
 | Total | 22 tareas (10 del grupo A, de las cuales T002 solo verifica y T005 y T009 pueden quedar cubiertas por la 016; 9 del grupo B; 2 de cierre) |
+## Seguimiento de seguridad
+
+- [ ] **T040** Runbook de limpieza del historial y registro de riesgos aceptados
+  - Archivos: `docs/seguridad/runbook-limpieza-historial.md`, `docs/seguridad/riesgos-aceptados.md`, `docs/seguridad/remediacion-2026-11.md`
+  - Agente: `spec-writer` · Ejecución del runbook: cuenta dueña de `VaivenEnterprise` (no es tarea de código)
+  - Aceptación: runbook revisado por la persona dueña; riesgos RA-01 a RA-04 aprobados; H1 se cierra solo al ejecutar el runbook y pasar su §8
+  - Refs: P-3 de `remediacion-2026-11.md` · Art. XIV.4 y XV
+
+| Total | 21 tareas (10 del grupo A, de las cuales T002 solo verifica y T005 y T009 pueden quedar cubiertas por la 016; 9 del grupo B; 2 de cierre) |
 |---|---|
