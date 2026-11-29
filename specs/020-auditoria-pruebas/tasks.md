@@ -55,6 +55,12 @@
   - **Hecho (2026-11-26):** incluye el hallazgo H1 del fuzzing.
   - Refs: RF-14 a RF-18, RNF-06
 
+- [x] **T016** [P] Pruebas de entrega, devolución y confirmación de pago: IDOR de tercero y concurrencia
+  - Archivos: `internal/handover/adapter/http/{return_qr_test.go,third_party_integration_test.go}`, `internal/payments/adapter/http/{confirm_input_test.go,confirm_concurrent_integration_test.go}`
+  - Agente: `qa-go` · Dueño: BE-B · Depende de: T004
+  - Aceptación: un tercero recibe 404 (sin token) en `POST /bookings/{id}/delivery/qr`, `POST /bookings/{id}/return/qr` y `GET /bookings/{id}/return` con datos reales; `POST return/qr` con prueba unitaria propia; `GET return` con 200 en integración; `POST payments/{stage}/confirm` con etapa y cuerpo inválidos (unitaria y con datos reales) y confirmación concurrente en la que solo una gana
+  - **Hecho (2026-11-28):** unitarias en verde con `-race`; las de integración compilan y las ejecuta el CI (Testcontainers no arranca en el equipo local).
+
 ## Fase 2 — bitácora inmutable (BLOQUEADA hasta fusionar la spec 021)
 
 > Condición de desbloqueo: la spec 021 fusionada en `develop`, para partir de sus repositorios y esquemas. No empezar antes.
