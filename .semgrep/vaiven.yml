@@ -1,0 +1,135 @@
+# Reglas propias de VAIVÉN para Semgrep OSS (SPEC-20 T050).
+# Se ejecutan en CI (job «Semgrep» de ci.yml). La puerta falla en severidad ERROR.
+# Prueba local: scripts/semgrep.sh
+rules:
+  # (a) Clean Architecture: domain y usecase no conocen MongoDB.
+  - id: vaiven-no-mongo-in-domain-usecase
+    languages: [go]
+    severity: ERROR
+    message: >-
+      domain y usecase no pueden importar el driver de MongoDB (mongo/bson):
+      el acceso a datos va en adapter/mongo detrás de un puerto.
+    patterns:
+      - pattern: import "$P"
+      - metavariable-regex:
+          metavariable: $P
+          regex: ^go\.mongodb\.org/mongo-driver.*$
+    paths:
+      include:
+        - internal/domain/
+        - internal/usecase/
+        - internal/*/domain/
+        - internal/*/usecase/
+      exclude:
+        - '*_test.go'
+
+  # (b) Heurística de owner-check: un handler que lee un identificador de la
+  # ruta debe usar también la identidad autenticada (viewer(r), userID(r),
+  # auth.UserID/Role…) antes de llamar al caso de uso. Excepciones públicas a
+  # propósito: nosemgrep con justificación.
+  - id: vaiven-handler-id-without-authenticated-user
+    languages: [go]
+    severity: ERROR
+    message: >-
+      Este handler lee un identificador de la ruta pero no usa la identidad
+      autenticada (viewer(r), userID(r), auth.UserID…). Pasa el usuario al caso
+      de uso para el control de propiedad (OWASP A01) o, si el recurso es
+      público a propósito, añade
+      `// nosemgrep: vaiven-handler-id-without-authenticated-user -- motivo`.
+    patterns:
+      - pattern-inside: |
+          func ($R $T) $F($W http.ResponseWriter, $REQ *http.Request) {
+            ...
+          }
+      - pattern-either:
+          - pattern: chi.URLParam($REQ, "id")
+          - pattern: chi.URLParam($REQ, "userId")
+          - pattern: chi.URLParam($REQ, "bookingId")
+          - pattern: chi.URLParam($REQ, "itemId")
+      - pattern-not-inside: |
+          func ($R $T) $F($W http.ResponseWriter, $REQ *http.Request) {
+            ...
+            viewer(...)
+            ...
+          }
+      - pattern-not-inside: |
+          func ($R $T) $F($W http.ResponseWriter, $REQ *http.Request) {
+            ...
+            userID(...)
+            ...
+          }
+      - pattern-not-inside: |
+          func ($R $T) $F($W http.ResponseWriter, $REQ *http.Request) {
+            ...
+            auth.UserID(...)
+            ...
+          }
+      - pattern-not-inside: |
+          func ($R $T) $F($W http.ResponseWriter, $REQ *http.Request) {
+            ...
+            auth.Role(...)
+            ...
+          }
+      - pattern-not-inside: |
+          func ($R $T) $F($W http.ResponseWriter, $REQ *http.Request) {
+            ...
+            $V := $S{..., ID: userID(...), ...}
+            ...
+          }
+      - pattern-not-inside: |
+          func ($R $T) $F($W http.ResponseWriter, $REQ *http.Request) {
+            ...
+            $V := userID(...)
+            ...
+          }
+      - pattern-not-inside: |
+          func ($R $T) $F($W http.ResponseWriter, $REQ *http.Request) {
+            ...
+            $V, $E := userID(...)
+            ...
+          }
+    paths:
+      include:
+        - internal/*/adapter/http/
+        - internal/adapter/http/
+      exclude:
+        - '*_test.go'
+
+  # (c) Aleatoriedad: math/rand nunca en código de seguridad.
+  - id: vaiven-math-rand-in-security-code
+    languages: [go]
+    severity: ERROR
+    message: >-
+      math/rand es predecible. En autenticación, tokens, códigos, QR o claves
+      usa crypto/rand.
+    patterns:
+      - pattern: import "$P"
+      - metavariable-regex:
+          metavariable: $P
+          regex: ^math/rand(/v2)?$
+    paths:
+      exclude:
+        - '*_test.go'
+        - '*_mutation_test.go'
+
+  # (d) Logs que filtran secretos.
+  - id: vaiven-secret-in-log
+    languages: [go]
+    severity: ERROR
+    message: >-
+      Un log incluye una clave que parece un secreto (password, token, secret,
+      apikey). Nunca registres secretos ni tokens; registra solo un
+      identificador no sensible.
+    patterns:
+      - pattern-either:
+          - pattern: $L.$M($CTX, $MSG, ..., $K, $V, ...)
+          - pattern: $L.$M($MSG, ..., $K, $V, ...)
+      - metavariable-regex:
+          metavariable: $M
+          regex: ^(Debug|Info|Warn|Error|DebugContext|InfoContext|WarnContext|ErrorContext)$
+      - metavariable-regex:
+          metavariable: $K
+          regex: (?i)^"[A-Za-z0-9_.\-]*(password|passwd|token|secret|api_?key|authorization)[A-Za-z0-9_.\-]*"$
+    paths:
+      exclude:
+        - '*_test.go'

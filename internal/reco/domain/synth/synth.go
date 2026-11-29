@@ -9,7 +9,7 @@
 // demo-NNN, no cuentas, y los objetos de Items no existen en ninguna base.
 package synth
 
-import (
+import ( // nosemgrep: vaiven-math-rand-in-security-code -- datos sintéticos de informe, no es código de seguridad
 	"fmt"
 	"math/rand/v2"
 	"slices"

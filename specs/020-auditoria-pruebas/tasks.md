@@ -140,3 +140,11 @@
   - Agente: `qa-go` · Dueño: BE-B · Depende de: ninguna
   - Aceptación: eficacia de mutación de `internal/sanctions/domain` ≥ 90 % (antes 73,7 %); sin cambios de código de producción
   - Refs: spec 017 T010
+
+## Controles DevSecOps adicionales (T050 a T053)
+
+- [x] **T050** [P] Semgrep OSS en CI con reglas propias
+  - Archivos: `.semgrep/vaiven.yml`, `scripts/semgrep.sh`, `.github/workflows/ci.yml`, marcas `nosemgrep` justificadas en `internal/auth/adapter/http/handler.go`, `internal/ratings/adapter/http/handler.go`, `internal/reco/domain/synth/synth.go`
+  - Agente: `qa-go` / devsecops · Dueño: BE-B · Depende de: ninguna
+  - Aceptación: job «Semgrep» (imagen `semgrep/semgrep` 1.100.0 fijada por digest, sin telemetría) en la puerta «Required checks»; 4 reglas con severidad ERROR: (a) sin `mongo`/`bson` en `internal/*/domain` ni `internal/*/usecase`; (b) heurística de owner-check (handler que lee `{id}` sin usar `viewer(r)`/`userID(r)`/`auth.UserID`/`auth.Role`); (c) sin `math/rand`; (d) sin claves tipo password/token/secret en logs `slog`; cero hallazgos vigentes (excepciones: perfil público `GET /users/{id}`, calificaciones públicas y datos sintéticos de `reco/domain/synth`, cada una con `nosemgrep` comentado)
+  - Refs: pentest interno §6, OWASP A01
