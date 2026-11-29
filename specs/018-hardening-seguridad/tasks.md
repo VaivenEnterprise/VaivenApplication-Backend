@@ -121,6 +121,12 @@
   - Aceptación: producción solo promueve un digest con firma verificada; `deploy-production.sh` ya no despliega (solo `--rollback`), así que no puede poner una imagen sin verificar
   - Refs: RF-06 · C-06
 
+## Ampliaciones posteriores
+
+- [x] **T030** HSTS en producción configurable (`HSTS_MAX_AGE`)
+  - Archivos: `internal/config/edge.go`, `cmd/api/main.go`, `internal/adapter/http/middleware/security_headers.go` (+ pruebas), `.env.example`, `docs/seguridad/matriz-018.md`
+  - Aceptación: producción con TLS envía `max-age=31536000; includeSubDomains` por omisión; staging, `max-age=86400`; `HSTS_MAX_AGE` (0 a 17520h) permite el arranque gradual; nunca HSTS en development, test ni HTTP plano
+  - Refs: RF-01 · C-01
 - [x] **T032** Workflow de despliegue a producción con imagen firmada y aprobación humana (cierra H3)
   - Archivos: `.github/workflows/deploy-production.yml`, `.github/scripts/vm-run.sh`, `.github/scripts/deploy-production.test.mjs`, `deploy/remote-deploy.sh`, `scripts/deploy-production.sh`, `.github/workflows/ci.yml`, `docs/despliegue.md` §6, `docs/produccion.md`, `docs/devsecops.md`, `docs/migracion-cuenta-nueva.md`, `docs/seguridad/matriz-018.md`
   - Aceptación: solo `workflow_dispatch` desde `main`; commit en `main` con CI en verde; build + Trivy + SBOM + firma y atestado; `cosign verify`/`verify-attestation` con identidad de `deploy-production.yml@refs/heads/main` y 2 pruebas negativas antes de `azure/login`; `environment: production`; despliegue por digest rodante (datos primero); humo en 443; rollback automático; `node --test` estático en CI y `actionlint` limpios
