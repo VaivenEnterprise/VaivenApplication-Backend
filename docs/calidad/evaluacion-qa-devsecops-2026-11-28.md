@@ -307,6 +307,21 @@ Resultado de la migración: **aplicada y verificada**. No hizo falta revertir. R
 - **Riesgo para producción:** desplegar `main` (incluye la 021) sin `enforce-validators` deja la baja de cuenta en 500 también ahí. Es condición previa del despliegue de producción.
 - Responsable: BE-A/BE-B con `devops-mcp` y `modelador-mongo`; spec 021 T031. Prueba de cierre: `enforce-validators --apply` aprobado por entorno, `DELETE /me` = 204 con una cuenta sintética, `verify-no-nulls` = 0 y contraparte sin 5xx. Costo: USD 0.
 
+**Corrección de H7 en staging (autorizada el 2026-11-29; solo staging).**
+
+| Paso | Resultado | Evidencia |
+|---|---|---|
+| `enforce-validators --apply` con `vaiven_app` | 0 cambios: 18 colecciones omitidas por falta de `collMod` (requiere dbAdmin) | Salida del comando |
+| Dry-run con usuario dbAdmin (`root`, contraseña solo por variable de entorno) | 0 null; 18 de 19 colecciones pasarían a estricto (`users` y `refresh_tokens`: «distinto»; `items`: tolerante) | Contenedor efímero con la imagen `vaiven-api:9062500`, según `docs/servicios.md` §9 |
+| Apply con dbAdmin | **18 actualizadas, 1 sin cambios, 0 omitidas**; exit 0 | Ídem |
+| Segunda pasada | 0 de 19 cambiarían (idempotente) | Ídem |
+| Baja con cuenta sintética nueva | `DELETE /me` = **204** (`X-Request-Id: qa-h7-e5c17b31`); token revocado → 401; login posterior → 401 | Script temporal en la VM (borrado) |
+| Estado final | `verify-no-nulls` = 0; 0 respuestas 5xx en los 3 minutos de la prueba | `admin verify-no-nulls`, log de la API |
+
+Reversión: `admin enforce-validators --apply --tolerant` (vuelve al modo tolerante, con el mismo usuario dbAdmin).
+
+H7 queda **cerrada en staging** y **abierta para producción**: antes de desplegar `main` en producción hay que correr, con aprobación propia, `migrate-remove-nulls` y `enforce-validators --apply --yes-production` con un usuario dbAdmin. Pendiente menor: la cuenta sintética «QA SPEC-021» sigue activa en staging (su contraseña aleatoria se destruyó al limpiar); se puede desactivar con un procedimiento de administración aprobado o dejarla, ya que no tiene datos.
+
 ## 6. Pasada en cuatro dispositivos (diseño; todo PENDIENTE)
 
 Ningún dispositivo ni build estuvo disponible. **Ninguna celda está aprobada**; un caso omitido o sin evidencia queda PENDIENTE, nunca aprobado.
@@ -378,8 +393,8 @@ Riesgos residuales: VM1 es punto único de fallo para datos y certificado; ZAP, 
 | Criterio GO | Staging | Producción |
 |---|---|---|
 | Puntuación ≥91/100 | ✗ 61/100 (línea base) | ✗ 61/100 |
-| 0 altas o críticas abiertas | ✗ 7 altas (§3.5 y H7 en §5.5) | ✗ 7 altas |
-| Pruebas obligatorias aprobadas | ✗ mutación intermitente en `reco/domain/model` (§2.1); null en la base: 0 (§5.5); baja de cuenta 500 (H7) | ✗ sin desplegar; 24 null |
+| 0 altas o críticas abiertas | ✗ 6 altas (§3.5); H7 cerrada en staging | ✗ 7 altas (H7 abierta en producción) |
+| Pruebas obligatorias aprobadas | ✗ mutación intermitente en `reco/domain/model` (§2.1); null en la base: 0 y baja 204 tras corregir H7 (§5.5) | ✗ sin desplegar; 24 null |
 | 0 cierres ni 5xx en 4 dispositivos | ✗ PENDIENTE (§6) | ✗ PENDIENTE |
 | **Decisión** | **NO-GO** | **NO-GO** |
 
@@ -398,7 +413,7 @@ Estado de la preparación (todo lo marcado se hizo **solo con lectura** o en la 
 - [x] Reversión documentada (§5.4).
 - [x] Decisión explícita para aplicar en staging: **aprobada y ejecutada** (§5.5).
 - [ ] Producción: fuera de alcance; no se prepara ni se aplica nada.
-- [ ] `enforce-validators`: fuera de alcance; no se aplica.
+- [x] `enforce-validators` en staging: aprobado y aplicado para corregir H7 (§5.5).
 
 Procedimiento propuesto si se aprueba (cada paso por `devops-mcp`, en `vaiven1-vm`):
 
