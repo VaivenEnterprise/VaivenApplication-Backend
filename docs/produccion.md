@@ -14,7 +14,7 @@
 | Base de datos | `vaiven_staging` | `vaiven_prod` |
 | Secretos | `/opt/vaiven/base/.env` y `/opt/vaiven/staging/.env` | `/opt/vaiven/production/data.env` y `/opt/vaiven/production/.env` |
 | Carpeta de Cloudinary | `vaiven/staging/` | `vaiven/production/` |
-| Despliegue | automático al fusionar en `develop` | `scripts/deploy-production.sh <commit>` desde Cloud Shell; el commit debe estar en `origin/main` (§5) |
+| Despliegue | automático al fusionar en `develop` | workflow `deploy-production.yml` (imagen firmada y verificada por digest, aprobación del entorno `production`; §5) |
 
 Nada se comparte entre entornos: ni proceso, ni volumen, ni red, ni credenciales. Todo vive en la misma VM gratuita, con un límite de memoria por contenedor. El certificado de Let's Encrypt es el mismo, porque es el del único nombre DNS de la IP.
 
@@ -128,19 +128,13 @@ Plan gratuito, sin tarjeta ni teléfono (Art. XIII.1). El enlace de invitación 
 
 ## 5. API de producción: despliegue y reversión (T010)
 
-Producción no tiene workflow. Se despliega desde Cloud Shell con `scripts/deploy-production.sh`, que:
-1. comprueba con la API pública de GitHub que el commit ya está en `origin/main` (si no, se niega);
-2. usa la imagen `vaiven-api:<commit corto>` ya cargada en la VM, la misma que se probó en staging (no compila otra);
-3. ejecuta `deploy/remote-deploy.sh` de ese commit con `ENV_NAME=production` y `API_PORT=443`;
-4. espera `/healthz` y `/api/v1/meta` con esa versión por HTTPS sin `-k`; si falla, vuelve a la imagen anterior.
+Producción se despliega con el workflow `deploy-production.yml` (spec 018, T032; detalle y pasos humanos en `docs/despliegue.md` §6): *Actions → Deploy production → Run workflow* desde `main`. Construye desde un commit de `main`, firma, **verifica firma y atestado por digest**, espera la aprobación de los revisores del entorno `production`, despliega por digest en las VMs (la de datos primero), hace humo HTTPS en 443 y revierte solo si falla. `scripts/deploy-production.sh` ya **no despliega**: solo hace `--rollback` de emergencia desde Cloud Shell.
 
 **Antes de desplegar:** respaldo de producción (`docs/respaldos.md` §2) y el puerto 443 abierto en el NSG de la VM (si falta, una regla de entrada TCP 443, sin costo).
 
 ```bash
-C=<commit de develop que corre en staging y ya está en main>
-curl -fsSLO "https://raw.githubusercontent.com/VaivenEnterprise/VaivenApplication-Backend/$C/scripts/deploy-production.sh"
-bash deploy-production.sh "$C"            # termina con «Resultado: deployed»
-bash deploy-production.sh --rollback      # reversión: vuelve a previous-tag
+# Reversión de emergencia (si GitHub Actions no está disponible); también existe action=rollback en el workflow
+RG=rg-vaiven-ha VMS="vaiven1-vm vaiven2-vm" AZURE_HOST=<apiHost> bash deploy-production.sh --rollback   # termina con «Resultado: rolled_back»
 ```
 
 **Verificación (CA-01, CA-07):**
@@ -240,7 +234,7 @@ bash set-ai-key.sh staging --disable  # apaga las dos (la clave se conserva)
 PROVIDER=gemini bash set-ai-key.sh staging --enable   # alternativa, si hay nivel gratuito
 ```
 
-El script valida la clave y hace una generación mínima con el modelo real **antes** de tocar la VM; si el proveedor pide pago (429/403) o el modelo no existe (404), se detiene. La envía como parámetro protegido, se niega si coincide con la del otro entorno y borra el run command. El cambio se aplica **al recrear la API**: en staging, con el siguiente despliegue (o «Run workflow → deploy»); en producción, con `scripts/deploy-production.sh`.
+El script valida la clave y hace una generación mínima con el modelo real **antes** de tocar la VM; si el proveedor pide pago (429/403) o el modelo no existe (404), se detiene. La envía como parámetro protegido, se niega si coincide con la del otro entorno y borra el run command. El cambio se aplica **al recrear la API**: en staging, con el siguiente despliegue (o «Run workflow → deploy»); en producción, con el siguiente despliegue de `deploy-production.yml`.
 
 **Registro.**
 
