@@ -26,10 +26,8 @@ info:
 security:
   - bearerAuth: []
 servers:
-  - url: https://vaiven-staging.westus2.cloudapp.azure.com:8443
-    description: Staging (Azure)
-  - url: http://localhost:8080
-    description: Desarrollo local
+  - url: /
+    description: Mismo origen que sirve el contrato
 tags:
   - name: infraestructura
     description: Salud del proceso y de sus dependencias.
