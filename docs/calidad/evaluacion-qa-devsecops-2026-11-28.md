@@ -279,6 +279,34 @@ Limitaciones: creación de objetos y calificación por API no probadas en la cop
 
 Producción: base restaurada con **24 null** (`refresh_tokens`, `users`). No se preparó nada más: requiere su propia autorización.
 
+### 5.5 Aplicación en staging (autorizada el 2026-11-28; ejecutada el 2026-11-29 00:00–00:05 UTC)
+
+Autorización: solo staging, con el procedimiento de §11. Producción y `enforce-validators` quedaron fuera.
+
+| Paso | Resultado | Evidencia |
+|---|---|---|
+| 1. Respaldo nuevo | `vaiven/backups/staging/vaiven_staging_20261128T235949Z.archive.gz.enc` (64 496 bytes); SHA-256 registrado `7a869238f60028be806e60eeb5c95a84c4a5e902246eefaea84b5474e089baea` = recalculado; copia en Cloudinary | `scripts/backup.sh staging --offsite` en `vaiven1-vm` |
+| 1b. Restauración de verificación | SHA-256 verificado; 20 colecciones, 0 diferencias; base temporal `vaiven_restore_check` borrada | `scripts/restore.sh <ruta local>` |
+| 2. Dry-run repetido | Idéntico a §5.3: 276 documentos, 0 rutas sin soporte | `admin migrate-remove-nulls` |
+| 2b. Estructura HTTP antes | 31 respuestas con una cuenta QA sintética creada después del respaldo; 0 5xx | Script temporal en la VM (solo estructura, sin valores; borrado) |
+| 3. Apply | **276 documentos modificados** en 6 colecciones; exit 0 | `--apply --backup-ref cloudinary:…T235949Z.archive.gz.enc` |
+| 4. Verificación | `verify-no-nulls`: **0 null en 20 colecciones** (exit 0); segunda pasada: **0 cambios**; índices: 51 correctos | `admin verify-no-nulls`, `admin migrate-remove-nulls`, `admin indexes` |
+| 5. Contrato HTTP | Estructura después = antes: **0 diferencias en 31 respuestas**; 0 5xx | Mismo script |
+| 5b. Smoke | `/healthz`, `/readyz`, `/api/v1/meta` (9062500) y 404 con sobre: todo OK | `scripts/smoke.sh https://vaiven-api.westus2.cloudapp.azure.com:8443` |
+| 6. Limpieza | Baja de la cuenta QA: **500** (ver H7); credenciales temporales borradas de la VM | Log de la API, `requestId=a157e86fb9640e7e3ceaf28468053986` |
+
+Resultado de la migración: **aplicada y verificada**. No hizo falta revertir. Respaldo de vuelta atrás: el del paso 1.
+
+**H7 (alta, preexistente, descubierta en el paso 6): la baja de cuenta responde 500 en staging.**
+
+- Causa: el validador `$jsonSchema` de `users` en staging es el anterior a la spec 021 (`validationLevel=moderate`, `validationAction=error`) y exige `passwordHash`, `role`, `ratingSum` y `ratingCount`. El código actual da de baja con `$unset` de esos campos (spec 021) y Mongo rechaza la escritura: `Document failed validation … missingProperties: [passwordHash, …]`.
+- No la causa la migración de null: la cuenta QA era nueva y no tenía null. Cualquier `DELETE /me` en staging falla desde que corre el código de la 021 con el validador viejo.
+- La API no actualiza el validador al arrancar porque el usuario `vaiven_app` solo tiene lectura y escritura. Lo actualiza `admin enforce-validators --apply` (tarea 021-T031), que no estaba autorizado.
+- La transacción se revirtió por completo: la cuenta QA sigue `active`, sin `deletionPending`, y `deletion_jobs` = 0. La cuenta QA (`displayName` «QA SPEC-021», correo `@example.com`) queda activa con contraseña aleatoria ya destruida; se dará de baja cuando se corrija H7.
+- La copia aislada (§5.2) dio 204 porque ahí la API se conectó como root y pudo instalar el validador nuevo: diferencia de privilegios que restó fidelidad a la prueba. Corrección para próximas pruebas aisladas: usar un usuario con los mismos roles que `vaiven_app`.
+- **Riesgo para producción:** desplegar `main` (incluye la 021) sin `enforce-validators` deja la baja de cuenta en 500 también ahí. Es condición previa del despliegue de producción.
+- Responsable: BE-A/BE-B con `devops-mcp` y `modelador-mongo`; spec 021 T031. Prueba de cierre: `enforce-validators --apply` aprobado por entorno, `DELETE /me` = 204 con una cuenta sintética, `verify-no-nulls` = 0 y contraparte sin 5xx. Costo: USD 0.
+
 ## 6. Pasada en cuatro dispositivos (diseño; todo PENDIENTE)
 
 Ningún dispositivo ni build estuvo disponible. **Ninguna celda está aprobada**; un caso omitido o sin evidencia queda PENDIENTE, nunca aprobado.
@@ -350,8 +378,8 @@ Riesgos residuales: VM1 es punto único de fallo para datos y certificado; ZAP, 
 | Criterio GO | Staging | Producción |
 |---|---|---|
 | Puntuación ≥91/100 | ✗ 61/100 (línea base) | ✗ 61/100 |
-| 0 altas o críticas abiertas | ✗ 6 altas (§3.5) | ✗ 6 altas |
-| Pruebas obligatorias aprobadas | ✗ mutación intermitente en `reco/domain/model` (§2.1); 542 null en la base | ✗ sin desplegar; 24 null |
+| 0 altas o críticas abiertas | ✗ 7 altas (§3.5 y H7 en §5.5) | ✗ 7 altas |
+| Pruebas obligatorias aprobadas | ✗ mutación intermitente en `reco/domain/model` (§2.1); null en la base: 0 (§5.5); baja de cuenta 500 (H7) | ✗ sin desplegar; 24 null |
 | 0 cierres ni 5xx en 4 dispositivos | ✗ PENDIENTE (§6) | ✗ PENDIENTE |
 | **Decisión** | **NO-GO** | **NO-GO** |
 
@@ -368,7 +396,7 @@ Estado de la preparación (todo lo marcado se hizo **solo con lectura** o en la 
 - [x] Migración probada en la copia aislada: `verify-no-nulls` 542 → 0, segunda pasada sin cambios, 0 diferencias de contrato HTTP.
 - [x] Dry-run en staging: 276 documentos y 542 campos; 0 rutas sin soporte; 51 índices correctos.
 - [x] Reversión documentada (§5.4).
-- [ ] Decisión explícita para aplicar en staging. **Pendiente.**
+- [x] Decisión explícita para aplicar en staging: **aprobada y ejecutada** (§5.5).
 - [ ] Producción: fuera de alcance; no se prepara ni se aplica nada.
 - [ ] `enforce-validators`: fuera de alcance; no se aplica.
 
