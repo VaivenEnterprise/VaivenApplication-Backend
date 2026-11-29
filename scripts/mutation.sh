@@ -130,7 +130,8 @@ for target in "${targets[@]}"; do
     result="aprobado"
     killed=$(json_number mutants_killed "$report")
     lived=$(json_number mutants_lived "$report")
-    timed_out=$(grep -o '"status":"TIMED OUT"' "$report" | wc -l | tr -d ' ')
+    # grep sale con 1 si no hay ninguno; con pipefail y set -e hay que tolerarlo.
+    timed_out=$( (grep -o '"status":"TIMED OUT"' "$report" || true) | wc -l | tr -d ' ')
     if [[ $status -ne 0 ]]; then
       result="**error de gremlins (código $status)**"
       failed=1
