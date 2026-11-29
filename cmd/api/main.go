@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"regexp"
 	"syscall"
 	"time"
 
@@ -107,6 +108,10 @@ const (
 // version la inyecta el build con -ldflags "-X main.version=..." (make build).
 // Es la única variable global: el enlazador no puede asignar una constante.
 var version = devVersion
+
+// semver la inyecta el build con -ldflags "-X main.semver=..." (APP_SEMVER).
+// Es opcional: vacía en las compilaciones por commit.
+var semver string
 
 func main() {
 	if err := run(); err != nil {
@@ -527,6 +532,7 @@ func run() error {
 			Meta: handler.MetaInfo{
 				Name:        serviceName,
 				Version:     resolveVersion(version, cfg.AppVersion),
+				SemVer:      resolveSemver(semver, cfg.AppSemver),
 				Environment: cfg.AppEnv,
 				Features: handler.MetaFeatures{
 					AISuggestions:    cfg.AI.SuggestionsEnabled,
@@ -755,6 +761,21 @@ func resolveVersion(injected, fromEnv string) string {
 	return fromEnv
 }
 
+// semverPattern acepta X.Y.Z con prerrelease y metadatos opcionales (semver.org).
+var semverPattern = regexp.MustCompile(`^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`)
+
+// resolveSemver prefiere la versión semántica inyectada por -ldflags y, si no
+// la hay, usa APP_SEMVER. Devuelve "" (campo omitido de /api/v1/meta) si
+// ninguna es un semver válido.
+func resolveSemver(injected, fromEnv string) string {
+	for _, c := range []string{injected, fromEnv} {
+		if semverPattern.MatchString(c) {
+			return c
+		}
+	}
+	return ""
+}
+
 // docsHandler devuelve Swagger UI si DOCS_ENABLED lo permite (development y
 // staging); nil en otro caso, y el router no monta /docs.
 func docsHandler(enabled bool) http.Handler {
@@ -913,12 +934,16 @@ func compressConfig(enabled bool) *middleware.CompressConfig {
 	return &c
 }
 
-// securityHeadersConfig activa HSTS solo en staging, que sirve HTTPS con un
-// certificado válido (spec 018, C-01, P-5): vigencia de un día, sin
-// subdominios ni preload. En producción no se envía sin autorización (B-8).
+// securityHeadersConfig activa HSTS en staging y producción cuando la API
+// sirve TLS (spec 018, C-01). La vigencia sale de HSTS_MAX_AGE (por omisión
+// 1 año en producción, con includeSubDomains, y 1 día en staging; cero la
+// desactiva). Sin TLS o en development y test no se envía nunca.
 func securityHeadersConfig(cfg config.Config) middleware.SecurityHeadersConfig {
-	if cfg.AppEnv == config.EnvStaging && cfg.TLS.Enabled() {
-		return middleware.SecurityHeadersConfig{HSTSMaxAge: middleware.HSTSStagingMaxAge}
+	if !cfg.TLS.Enabled() || (cfg.AppEnv != config.EnvStaging && cfg.AppEnv != config.EnvProduction) {
+		return middleware.SecurityHeadersConfig{}
 	}
-	return middleware.SecurityHeadersConfig{}
+	return middleware.SecurityHeadersConfig{
+		HSTSMaxAge:            cfg.Edge.HSTSMaxAge,
+		HSTSIncludeSubDomains: cfg.Edge.HSTSIncludeSubDomains,
+	}
 }
