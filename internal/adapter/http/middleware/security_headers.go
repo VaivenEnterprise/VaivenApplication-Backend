@@ -10,14 +10,18 @@ import (
 // RF-04; spec 018, C-01).
 type SecurityHeadersConfig struct {
 	// HSTSMaxAge activa Strict-Transport-Security con esa vigencia. Cero no
-	// la envía. Solo se activa en staging, que sirve HTTPS con certificado
-	// válido; nunca por HTTP ni en producción sin autorización (018, B-8).
-	// Sin includeSubDomains y sin preload (018, P-5).
+	// la envía. Solo se envía por TLS (nunca por HTTP plano). Sin preload
+	// (018, P-5).
 	HSTSMaxAge time.Duration
+	// HSTSIncludeSubDomains añade includeSubDomains (producción).
+	HSTSIncludeSubDomains bool
 }
 
 // HSTSStagingMaxAge es la vigencia corta de HSTS en staging (un día).
 const HSTSStagingMaxAge = 24 * time.Hour
+
+// HSTSProductionMaxAge es la vigencia de HSTS en producción (un año).
+const HSTSProductionMaxAge = 365 * 24 * time.Hour
 
 // apiCSP no permite cargar nada ni enmarcar la respuesta: la API solo
 // devuelve JSON. /docs (Swagger UI) pone su propia política.
@@ -37,6 +41,9 @@ func SecurityHeaders(cfg SecurityHeadersConfig) func(http.Handler) http.Handler 
 	hsts := ""
 	if cfg.HSTSMaxAge > 0 {
 		hsts = "max-age=" + strconv.FormatInt(int64(cfg.HSTSMaxAge/time.Second), 10)
+		if cfg.HSTSIncludeSubDomains {
+			hsts += "; includeSubDomains"
+		}
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

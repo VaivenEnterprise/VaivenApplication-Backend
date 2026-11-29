@@ -83,6 +83,8 @@ Se probó con `TestIntegrationJWTRotation` en `internal/auth/adapter/http/rotati
 
 ## 5. P-3: limpiar el historial con `git filter-repo` (operador, coordinado)
 
+> **Procedimiento paso a paso para la cuenta dueña:** [`runbook-limpieza-historial.md`](runbook-limpieza-historial.md) (respaldo espejo, ruleset, refs de PR y texto para GitHub Support, Secret scanning, verificación y reversión). Los riesgos aceptados mientras tanto están en [`riesgos-aceptados.md`](riesgos-aceptados.md).
+
 > **Reescribe el historial y exige un push forzado.** Aquí solo se describe el procedimiento: nadie lo ejecuta sin acuerdo del equipo. **Rotar (P-1 y P-2) es lo que protege**; limpiar el historial solo reduce la exposición futura, porque cualquier clon o fork hecho desde el 9 de noviembre ya tiene el archivo.
 
 1. Haz P-1 y P-2 antes.
