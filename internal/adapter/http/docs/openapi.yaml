@@ -3661,6 +3661,11 @@ components:
           type: string
         version:
           type: string
+        semver:
+          type: string
+          pattern: ^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$
+          description: Versión semántica de la aplicación (CHANGELOG.md). Opcional; se omite si el build no la trae. La API sigue en /api/v1 mientras sea compatible.
+          example: 1.0.0
         environment:
           type: string
           enum:
