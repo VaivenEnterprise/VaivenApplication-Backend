@@ -123,6 +123,12 @@
 
 ## Cierre
 
+- [x] **T022** Evaluación QA y DevSecOps con decisión GO/NO-GO (2026-11-28)
+  - Archivos: `docs/calidad/evaluacion-qa-devsecops-2026-11-28.md`
+  - Agente: `qa-go` · Dueño: BE-B · Depende de: T016 a T018, T021
+  - Aceptación: 34 preguntas con evidencia y estado; trazabilidad de 73 operaciones; rúbrica 10×10 sin puntos por controles planeados (línea base 63); matrices ASVS 5.0, Top 10:2025 y MASVS; pruebas locales registradas; SPEC-021 en copia aislada; plan de 4 dispositivos; plan priorizado con costo; decisión NO-GO justificada
+  - Refs: RF de auditoría de la spec 020
+
 - [ ] **T015** Despliegue
   - Archivos: ninguno de código nuevo; se verifica `deploy-staging` y la corrida de `fuzz-nightly.yml` y de `zap-isolated.yml` autenticado
   - Agente: `devops-mcp` · Dueño: BE-B · Depende de: Fase 1 fusionada (y, para la bitácora, las fases 2 y 3)
