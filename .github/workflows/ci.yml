@@ -191,6 +191,22 @@ jobs:
       - name: Block high and critical findings
         run: node .github/scripts/check-sarif.mjs
 
+  # SPEC-20 T050: Semgrep OSS con reglas propias (.semgrep/vaiven.yml): sin
+  # driver de MongoDB en domain/usecase, owner-check heurístico en handlers,
+  # sin math/rand en código de seguridad y sin secretos en logs. Falla en
+  # severidad ERROR. Imagen fijada por digest (semgrep 1.100.0); sin cuenta ni
+  # telemetría (--metrics=off). Mismo comando local: scripts/semgrep.sh.
+  semgrep:
+    name: Semgrep
+    runs-on: ${{ inputs.runner || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Semgrep (custom rules, fails on ERROR)
+        run: bash scripts/semgrep.sh
+
   # Spec 016, T011 (RF-11, CA-07; plan P-07): escaneo de la imagen de la API y
   # SBOM CycloneDX con Trivy. Falla con vulnerabilidades críticas o altas que
   # tengan corrección; el SBOM queda como artefacto de cada ejecución. La
@@ -245,7 +261,7 @@ jobs:
   gate:
     name: Required checks
     if: always()
-    needs: [policy, quality, secrets, sast, image]
+    needs: [policy, quality, secrets, semgrep, sast, image]
     runs-on: ${{ inputs.runner || 'ubuntu-24.04' }}
     timeout-minutes: 5
     steps:
@@ -254,6 +270,7 @@ jobs:
           POLICY: ${{ needs.policy.result }}
           QUALITY: ${{ needs.quality.result }}
           SECRETS: ${{ needs.secrets.result }}
+          SEMGREP: ${{ needs.semgrep.result }}
           SAST: ${{ needs.sast.result }}
           IMAGE: ${{ needs.image.result }}
           READY: ${{ needs.quality.outputs.ready }}
@@ -264,6 +281,7 @@ jobs:
           test "$POLICY" = success
           test "$QUALITY" = success
           test "$SECRETS" = success
+          test "$SEMGREP" = success
           case "$MODE" in
             full)
               test "$READY" = true
