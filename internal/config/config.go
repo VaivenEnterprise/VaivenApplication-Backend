@@ -31,6 +31,12 @@ type Config struct {
 	MongoURI            string
 	MongoDB             string
 	MongoConnectTimeout time.Duration
+	// MongoTLSCAFile es la CA privada que firma el certificado de MongoDB
+	// (spec 024). Con ella la conexión usa TLS verificando contra esa CA.
+	MongoTLSCAFile string
+	// DataTLSAllowPlaintext permite, de forma temporal y explícita, MongoDB o
+	// Redis sin TLS en un host que no es local ni interno (spec 024, RF-03).
+	DataTLSAllowPlaintext bool
 
 	CORSAllowedOrigins []string
 	LogLevel           slog.Level
@@ -124,11 +130,14 @@ func load(lookup lookupFunc) (Config, error) {
 		MongoURI:            r.required("MONGO_URI"),
 		MongoDB:             r.required("MONGO_DB"),
 		MongoConnectTimeout: r.duration("MONGO_CONNECT_TIMEOUT", 10*time.Second),
+		MongoTLSCAFile:      r.text("MONGO_TLS_CA_FILE", ""),
 		CORSAllowedOrigins:  r.list("CORS_ALLOWED_ORIGINS"),
 		LogLevel:            r.logLevel("LOG_LEVEL", slog.LevelInfo),
 	}
 	cfg.Cloudinary = loadCloudinary(&r, cfg.AppEnv)
 	cfg.Redis = loadRedis(&r, cfg.AppEnv)
+	cfg.DataTLSAllowPlaintext = r.boolean("DATA_TLS_ALLOW_PLAINTEXT", false)
+	validateDataTLS(&r, cfg)
 	cfg.TLS = loadTLS(&r, cfg.AppEnv)
 	cfg.Auth = loadAuth(&r, cfg.AppEnv)
 	cfg.SMTP = loadSMTP(&r, cfg.Auth.AccessSecret)

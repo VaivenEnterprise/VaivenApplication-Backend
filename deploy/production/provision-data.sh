@@ -11,6 +11,11 @@ set -eu
 D=/opt/vaiven/production
 log() { echo "[prod-data] $*"; }
 
+# TLS interno (spec 024): el compose monta el material de deploy/ha/tls-init.sh.
+for f in production/mongo/server.pem production/redis/server.crt production/redis/users.acl; do
+    [ -f "/opt/vaiven/tls-private/$f" ] || { echo "falta /opt/vaiven/tls-private/$f: ejecuta antes deploy/ha/tls-init.sh init" >&2; exit 1; }
+done
+
 # 1. Contraseñas y keyFile propios (idempotente; no imprime valores).
 printf '%s' "$INIT_B64" | base64 -d >/tmp/vaiven-init-env.sh
 bash /tmp/vaiven-init-env.sh
@@ -42,7 +47,7 @@ log "mongo: ${s:-sin estado}"
 set -a; . "$D/data.env"; set +a
 docker exec -i -e MP="$MONGO_ROOT_PASSWORD" -e AP="$MONGO_APP_PASSWORD" vaiven-production-data-mongo-1 \
     mongosh --quiet --nodb <<"JS"
-const c = connect("mongodb://root:" + process.env.MP + "@localhost:27017/admin?directConnection=true");
+const c = connect("mongodb://root:" + process.env.MP + "@localhost:27017/admin?directConnection=true&tls=true&tlsCAFile=/etc/mongo/tls/ca.crt");
 let rs = 0;
 try { rs = c.adminCommand({ replSetGetStatus: 1 }).ok; } catch (e) { rs = 0; }
 if (!rs) {
@@ -67,13 +72,15 @@ if [ -e "$D/.env" ]; then
     log "EXISTE $D/.env (no se toca)"
 else
     T=$(mktemp)
-    grep -vE '^(APP_ENV|VAIVEN_NETWORK|MONGO_URI|MONGO_DB|REDIS_URL|JWT_ACCESS_SECRET|CLOUDINARY_BASE_FOLDER|DOCS_ENABLED)=' \
+    grep -vE '^(APP_ENV|VAIVEN_NETWORK|MONGO_URI|MONGO_DB|REDIS_URL|JWT_ACCESS_SECRET|CLOUDINARY_BASE_FOLDER|DOCS_ENABLED|MONGO_TLS_CA_FILE|REDIS_TLS_CA_FILE|DATA_TLS_ALLOW_PLAINTEXT)=' \
         /opt/vaiven/staging/.env >"$T"
     {
         echo "VAIVEN_NETWORK=vaiven-production-net"
         printf 'MONGO_URI=mongodb://vaiven_app:%s@mongo:27017/vaiven_prod?replicaSet=rs0&authSource=vaiven_prod\n' "$MONGO_APP_PASSWORD"
         echo "MONGO_DB=vaiven_prod"
-        printf 'REDIS_URL=redis://:%s@redis:6379/0\n' "$REDIS_PASSWORD"
+        printf 'REDIS_URL=rediss://vaiven_production:%s@redis:6379/0\n' "$REDIS_PASSWORD"
+        echo "MONGO_TLS_CA_FILE=/tls/ca.crt"
+        echo "REDIS_TLS_CA_FILE=/tls/ca.crt"
         printf 'JWT_ACCESS_SECRET=%s\n' "$(openssl rand -hex 32)"
         echo "CLOUDINARY_BASE_FOLDER=vaiven/production"
         echo "DOCS_ENABLED=false"

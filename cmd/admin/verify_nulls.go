@@ -41,7 +41,7 @@ type nullsFactory func(ctx context.Context, cfg config.Config) (src nullSource, 
 // mongoNulls es la nullsFactory real: solo envía ping, listCollections y find
 // (basta un usuario con rol read).
 func mongoNulls(ctx context.Context, cfg config.Config) (nullSource, func(), error) {
-	mc, err := mongodb.Connect(ctx, cfg.MongoURI, cfg.MongoConnectTimeout)
+	mc, err := mongodb.Connect(ctx, cfg.MongoURI, cfg.MongoConnectTimeout, mongodb.WithTLSCAFile(cfg.MongoTLSCAFile))
 	if err != nil {
 		return nil, nil, fmt.Errorf("conectar a MongoDB: %w", err)
 	}

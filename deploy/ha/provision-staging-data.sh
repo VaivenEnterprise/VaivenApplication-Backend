@@ -19,6 +19,10 @@ log() { echo "[staging-data] $*"; }
 : "${BASE_B64:?falta BASE_B64}" "${OVERRIDE_B64:?falta OVERRIDE_B64}" "${VM1_PRIVATE_IP:?falta VM1_PRIVATE_IP}"
 [ -f "$D/.env" ] || { echo "falta $D/.env (traslado de secretos o deploy/base/init-env.sh)" >&2; exit 1; }
 [ -f /opt/vaiven/secrets/mongo-keyfile ] || { echo "falta /opt/vaiven/secrets/mongo-keyfile (bootstrap.sh)" >&2; exit 1; }
+# TLS interno (spec 024): el compose monta el material de deploy/ha/tls-init.sh.
+for f in staging/mongo/server.pem staging/redis/server.crt staging/redis/users.acl; do
+    [ -f "/opt/vaiven/tls-private/$f" ] || { echo "falta /opt/vaiven/tls-private/$f: ejecuta antes deploy/ha/tls-init.sh init" >&2; exit 1; }
+done
 
 # El servicio redis lee /opt/vaiven/.env (enlace a base/.env).
 [ -e /opt/vaiven/.env ] || ln -s "$D/.env" /opt/vaiven/.env
@@ -43,7 +47,7 @@ done
 set -a; . "$D/.env"; set +a
 docker exec -i -e MP="$MONGO_ROOT_PASSWORD" -e AP="$MONGO_APP_PASSWORD" base-mongo-1 \
     mongosh --quiet --nodb <<"JS"
-const c = connect("mongodb://root:" + process.env.MP + "@localhost:27017/admin?directConnection=true");
+const c = connect("mongodb://root:" + process.env.MP + "@localhost:27017/admin?directConnection=true&tls=true&tlsCAFile=/etc/mongo/tls/ca.crt");
 let rs = 0;
 try { rs = c.adminCommand({ replSetGetStatus: 1 }).ok; } catch (e) { rs = 0; }
 if (!rs) {

@@ -46,19 +46,24 @@ mkdir -p "$OUT"
 NAME=vaiven_${ENV_NAME}_$(date -u +%Y%m%dT%H%M%SZ).archive.gz.enc
 F=$OUT/$NAME
 
+# TLS interno (spec 024): si el contenedor de MongoDB monta su CA, mongodump y mongosh
+# se conectan con TLS verificando contra ella (el certificado incluye «localhost»).
+TLSQ=""
+if "$DOCKER" exec "$C" test -f /etc/mongo/tls/ca.crt; then TLSQ="&tls=true&tlsCAFile=/etc/mongo/tls/ca.crt"; fi
+
 # La configuración de mongodump (URI y contraseña) entra por stdin a un archivo
 # temporal del contenedor: nunca aparece en la línea de comandos.
-printf 'uri: "mongodb://root@localhost:27017/?authSource=admin&directConnection=true"\npassword: "%s"\n' "$ROOTPW" |
+printf 'uri: "mongodb://root@localhost:27017/?authSource=admin&directConnection=true%s"\npassword: "%s"\n' "$TLSQ" "$ROOTPW" |
     "$DOCKER" exec -i "$C" sh -c 'f=$(mktemp); cat >"$f"; mongodump --quiet --config "$f" --db "$1" --archive --gzip; rc=$?; rm -f "$f"; exit $rc' sh "$DB" |
     openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass "file:$KEY" -out "$F" ||
     { rm -f "$F"; die "falló el respaldo de $DB"; }
 
 # El JavaScript va por --eval (no tiene secretos); la contraseña, por entorno.
-COUNT_JS='const d = connect("mongodb://root:" + process.env.MP + "@localhost:27017/admin?directConnection=true").getSiblingDB(process.env.DB);
+COUNT_JS='const d = connect("mongodb://root:" + process.env.MP + "@localhost:27017/admin?directConnection=true" + process.env.TLSQ).getSiblingDB(process.env.DB);
 const counts = {};
 d.getCollectionNames().sort().forEach((c) => { counts[c] = d.getCollection(c).countDocuments({}); });
 print(JSON.stringify({ db: process.env.DB, counts: counts }));'
-"$DOCKER" exec -e MP="$ROOTPW" -e DB="$DB" "$C" mongosh --quiet --nodb --eval "$COUNT_JS" >"$F.counts.json" ||
+"$DOCKER" exec -e MP="$ROOTPW" -e DB="$DB" -e TLSQ="$TLSQ" "$C" mongosh --quiet --nodb --eval "$COUNT_JS" >"$F.counts.json" ||
     { rm -f "$F" "$F.counts.json"; die "no se pudieron contar las colecciones"; }
 grep -q '^{"db":' "$F.counts.json" || { rm -f "$F" "$F.counts.json"; die "manifiesto de conteos inválido"; }
 sha256sum "$F" | cut -d' ' -f1 >"$F.sha256"

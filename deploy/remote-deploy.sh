@@ -35,6 +35,8 @@
 #   failed       falló y no se pudo volver atrás (o no había a qué volver)
 # Run Command no propaga el código de salida, por eso el workflow lee esa línea.
 # Nunca imprime ni crea /opt/vaiven/<entorno>/.env.
+# La CA pública de las bases (/opt/vaiven/ca-public/ca.crt) debe existir si el .env
+# define MONGO_TLS_CA_FILE o REDIS_TLS_CA_FILE (spec 024).
 set -euo pipefail
 
 MODE=${MODE:-deploy}
@@ -153,6 +155,14 @@ fi
 
 if [ "$ROLE" = app ] && [ ! -f /opt/vaiven/certs/privkey.pem ]; then
     log "falta /opt/vaiven/certs: VM1 debe enviarlo antes (deploy/ha/vm1-push.sh cert)"
+    exit 1
+fi
+
+# TLS interno hacia MongoDB y Redis (spec 024): si el .env pide una CA, compose monta
+# /opt/vaiven/ca-public en /tls; sin ese archivo la API no arrancaría. En VM1 lo deja
+# deploy/ha/tls-init.sh init; en VM2, vm1-push.sh ca.
+if grep -qE '^(MONGO|REDIS)_TLS_CA_FILE=' "$REMOTE_DIR/.env" && [ ! -f /opt/vaiven/ca-public/ca.crt ]; then
+    log "falta /opt/vaiven/ca-public/ca.crt: en VM1 ejecuta deploy/ha/tls-init.sh init; en VM2, vm1-push.sh ca"
     exit 1
 fi
 
