@@ -5,8 +5,12 @@ package redis
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
+	"os"
+	"strings"
 	"time"
 
 	goredis "github.com/redis/go-redis/v9"
@@ -18,6 +22,23 @@ const PingTimeout = 2 * time.Second
 // ErrInvalidURL indica una REDIS_URL que no se puede interpretar.
 var ErrInvalidURL = errors.New("REDIS_URL inválida")
 
+// ErrInvalidTLS indica una CA de TLS ilegible o incompatible con la URL.
+var ErrInvalidTLS = errors.New("CA de TLS inválida")
+
+// Option ajusta NewClient (spec 024).
+type Option func(*settings)
+
+type settings struct {
+	tlsCAFile string
+}
+
+// WithTLSCAFile hace que la conexión confíe solo en la CA privada del archivo
+// PEM indicado (spec 024, RF-02). Exige una URL rediss://; una ruta vacía no
+// cambia nada. El certificado y el nombre del servidor siempre se verifican.
+func WithTLSCAFile(path string) Option {
+	return func(s *settings) { s.tlsCAFile = strings.TrimSpace(path) }
+}
+
 // Client envuelve la conexión y antepone el prefijo vaiven:<APP_ENV>: a las claves.
 type Client struct {
 	rdb    *goredis.Client
@@ -26,10 +47,30 @@ type Client struct {
 
 // NewClient crea el cliente sin conectarse todavía (go-redis conecta a demanda).
 // El error nunca incluye la URL porque lleva la contraseña.
-func NewClient(url, appEnv string) (*Client, error) {
+func NewClient(url, appEnv string, options ...Option) (*Client, error) {
 	opts, err := goredis.ParseURL(url)
 	if err != nil {
 		return nil, fmt.Errorf("redis: %w", ErrInvalidURL)
+	}
+	var st settings
+	for _, o := range options {
+		o(&st)
+	}
+	if st.tlsCAFile != "" {
+		if opts.TLSConfig == nil {
+			return nil, fmt.Errorf("redis: %w: REDIS_TLS_CA_FILE exige una URL rediss://", ErrInvalidTLS)
+		}
+		pem, err := os.ReadFile(st.tlsCAFile)
+		if err != nil {
+			return nil, fmt.Errorf("redis: %w: no se pudo leer el archivo", ErrInvalidTLS)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pem) {
+			return nil, fmt.Errorf("redis: %w: sin certificados PEM válidos", ErrInvalidTLS)
+		}
+		// go-redis ya fijó ServerName con el host de la URL: se conserva.
+		opts.TLSConfig.RootCAs = pool
+		opts.TLSConfig.MinVersion = tls.VersionTLS12
 	}
 	return &Client{rdb: goredis.NewClient(opts), prefix: Prefix(appEnv)}, nil
 }
