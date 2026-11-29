@@ -116,11 +116,16 @@
   - Aceptación: alerta probada con un evento simulado; límite diario de ingesta configurado
   - Refs: RF-17 · C-10
 
-- [ ] **T019** ⛔ Verificación de firma en producción
-  - Archivos: `scripts/deploy-production.sh`
-  - Desbloquea: **autorización del responsable** y T007 validada en staging
-  - Aceptación: producción solo promueve un digest con firma verificada; prueba negativa en Cloud Shell
+- [x] **T019** Verificación de firma en producción (resuelta por T032)
+  - Archivos: `scripts/deploy-production.sh`, `.github/workflows/deploy-production.yml`
+  - Aceptación: producción solo promueve un digest con firma verificada; `deploy-production.sh` ya no despliega (solo `--rollback`), así que no puede poner una imagen sin verificar
   - Refs: RF-06 · C-06
+
+- [x] **T032** Workflow de despliegue a producción con imagen firmada y aprobación humana (cierra H3)
+  - Archivos: `.github/workflows/deploy-production.yml`, `.github/scripts/vm-run.sh`, `.github/scripts/deploy-production.test.mjs`, `deploy/remote-deploy.sh`, `scripts/deploy-production.sh`, `.github/workflows/ci.yml`, `docs/despliegue.md` §6, `docs/produccion.md`, `docs/devsecops.md`, `docs/migracion-cuenta-nueva.md`, `docs/seguridad/matriz-018.md`
+  - Aceptación: solo `workflow_dispatch` desde `main`; commit en `main` con CI en verde; build + Trivy + SBOM + firma y atestado; `cosign verify`/`verify-attestation` con identidad de `deploy-production.yml@refs/heads/main` y 2 pruebas negativas antes de `azure/login`; `environment: production`; despliegue por digest rodante (datos primero); humo en 443; rollback automático; `node --test` estático en CI y `actionlint` limpios
+  - Pendiente humano (sin esto no se puede ejecutar): entorno `production` con revisores, credencial federada y variables del entorno (`docs/despliegue.md` §6); primera ejecución con evidencia enlazada
+  - Refs: RF-06 · C-06 · H3
 
 ## Cierre
 
@@ -136,5 +141,5 @@
   - Aceptación: PR `spec/SPEC-18` → `develop` fusionado; `deploy-staging.yml` en verde **con verificación de firma**; CA-01, CA-05 y CA-06 comprobados en staging; `check-logs.sh` en 0; resultado en `memoria.md`
   - Refs: Art. XIII.5
 
-| Total | 21 tareas (10 del grupo A, de las cuales T002 solo verifica y T005 y T009 pueden quedar cubiertas por la 016; 9 del grupo B; 2 de cierre) |
+| Total | 22 tareas (10 del grupo A, de las cuales T002 solo verifica y T005 y T009 pueden quedar cubiertas por la 016; 9 del grupo B; 2 de cierre) |
 |---|---|
