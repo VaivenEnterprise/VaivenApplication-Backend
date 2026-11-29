@@ -130,7 +130,7 @@ Workflow `.github/workflows/deploy-staging.yml` y script de VM `deploy/remote-de
 4. **Primera ejecución de prueba** (el botón *Run workflow* aparece cuando el workflow ya está en `develop`): *Actions → Deploy staging → Run workflow* (rama `develop`, `action: deploy`). Esperado: imagen en GHCR, `Resultado en la VM: deployed`, humo OK con la versión del commit. Luego `action: rollback` (vuelve a la imagen anterior) y otra vez `action: deploy`. Si el push a GHCR falla con `permission_denied`, revisar en la organización *Settings → Packages* que los miembros puedan crear paquetes de contenedor; tras el primer push, en el paquete `vaiven-api` comprobar que el repositorio tiene acceso (*Manage Actions access*).
 5. **Encender el despliegue automático:** variable de repositorio `STAGING_AUTODEPLOY=true` (*Settings → Secrets and variables → Actions → Variables*). Para apagarlo, borrarla o cambiar su valor.
 
-### Producción (diseño, no implementado)
+### Producción (implementado: spec 018, T032)
 
 `main` no se despliega solo. Diseño propuesto para la spec 013: workflow `deploy-production.yml` solo con `workflow_dispatch` desde `main`; entorno `production` con *Required reviewers* (aprobación humana antes de cada ejecución) y rama `main`; credencial federada aparte (`…:environment:production`) con el mismo rol mínimo; y **promoción sin recompilar** de la imagen ya verificada en staging (misma etiqueta y digest) con `deploy/remote-deploy.sh` en `ENV_NAME=production` y puerto 443 (hoy el script rechaza todo lo que no sea staging, a propósito). Mientras tanto, producción se despliega con `scripts/deploy.sh production`.
 
@@ -177,3 +177,4 @@ gh attestation verify oci://ghcr.io/vaivenenterprise/vaiven-api@sha256:<digest> 
 ```
 
 Una imagen sin atestación, con otro digest o producida por otro repositorio o workflow falla la verificación (código de salida distinto de 0). Esta verificación complementa a la firma `cosign` y al SBOM de `deploy-staging.yml`; no los reemplaza.
+`main` no se despliega solo. `.github/workflows/deploy-production.yml` solo se lanza a mano (`workflow_dispatch`) desde `main`; el job de despliegue usa `environment: production` (*Required reviewers*) y su propia credencial federada (`…:environment:production`) con el rol mínimo `Vaiven VM Run Command`. Construye desde un commit de `main`, firma con la identidad del propio workflow y **verifica firma y atestado por digest antes de tocar Azure** (más dos pruebas negativas); despliega por digest con `deploy/remote-deploy.sh` (`ENV_NAME=production`, puerto 443), con humo y rollback automático. `scripts/deploy-production.sh` queda solo como `--rollback` de emergencia. Pasos humanos pendientes y diseño: `docs/despliegue.md` §6.
