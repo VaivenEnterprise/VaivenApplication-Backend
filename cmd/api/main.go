@@ -934,12 +934,16 @@ func compressConfig(enabled bool) *middleware.CompressConfig {
 	return &c
 }
 
-// securityHeadersConfig activa HSTS solo en staging, que sirve HTTPS con un
-// certificado válido (spec 018, C-01, P-5): vigencia de un día, sin
-// subdominios ni preload. En producción no se envía sin autorización (B-8).
+// securityHeadersConfig activa HSTS en staging y producción cuando la API
+// sirve TLS (spec 018, C-01). La vigencia sale de HSTS_MAX_AGE (por omisión
+// 1 año en producción, con includeSubDomains, y 1 día en staging; cero la
+// desactiva). Sin TLS o en development y test no se envía nunca.
 func securityHeadersConfig(cfg config.Config) middleware.SecurityHeadersConfig {
-	if cfg.AppEnv == config.EnvStaging && cfg.TLS.Enabled() {
-		return middleware.SecurityHeadersConfig{HSTSMaxAge: middleware.HSTSStagingMaxAge}
+	if !cfg.TLS.Enabled() || (cfg.AppEnv != config.EnvStaging && cfg.AppEnv != config.EnvProduction) {
+		return middleware.SecurityHeadersConfig{}
 	}
-	return middleware.SecurityHeadersConfig{}
+	return middleware.SecurityHeadersConfig{
+		HSTSMaxAge:            cfg.Edge.HSTSMaxAge,
+		HSTSIncludeSubDomains: cfg.Edge.HSTSIncludeSubDomains,
+	}
 }
