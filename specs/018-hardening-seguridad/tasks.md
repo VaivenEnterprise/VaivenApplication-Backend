@@ -122,6 +122,12 @@
   - Aceptación: producción solo promueve un digest con firma verificada; prueba negativa en Cloud Shell
   - Refs: RF-06 · C-06
 
+## Ampliaciones posteriores
+
+- [x] **T031** Puerta de mutación determinista en `internal/reco/domain/model`
+  - Archivos: `scripts/mutation.sh`
+  - Aceptación: las pruebas del paquete duran ~0,1 s, así que con el coeficiente 5 el límite era menor que compilar cada mutante y los 147 agotaban el tiempo (0 % de eficacia, intermitente); `MUTATION_TIMEOUT_OVERRIDES` (por omisión `internal/reco/domain/model=30`) da 126 eliminados y 21 vivos (85,7 %) sin agotados; si todos los mutantes de un paquete agotan el tiempo, el resumen dice «sin señal» y la puerta falla con un mensaje explícito
+
 ## Cierre
 
 - [ ] **T020** Revisión de conformidad y matriz de nivel de seguridad
