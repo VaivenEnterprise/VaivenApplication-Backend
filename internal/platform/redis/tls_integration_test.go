@@ -19,7 +19,7 @@ import (
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/platform/tlstest"
 )
 
-const tlsUser, tlsPassword = "vaiven_test", "clave-de-prueba-0123456789"
+const tlsUser, tlsPassword = "vaiven_test", "valor-ficticio"
 
 // aclFor produce el mismo archivo ACL que deploy/ha/tls-init.sh (subcomando
 // acl): `default` apagado y un usuario por entorno limitado a sus claves
