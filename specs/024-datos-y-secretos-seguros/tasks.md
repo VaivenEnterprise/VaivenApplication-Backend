@@ -93,6 +93,31 @@
   - Agente · `devops-mcp`. Dependencia · T017.
   - Aceptación · `deploy-staging.yml` con `SECRETS_SOURCE=keyvault` verde; `/readyz` listo; evidencia en `memoria.md`.
 
+## Fase 3 — Observabilidad de costo cero (PR aparte, solo Bicep y la capa de logs)
+
+- [x] **T019** Módulo de observabilidad y Defender gratuito
+  - Archivos · `infra/modules/ha-observability.bicep`, `infra/security-free.bicep`, `infra/ha.bicep`, `infra/params/ha.bicepparam`.
+  - Agente · `devops-mcp` (solo código; sin llamar a Azure). Dependencia · aprobación de la fase.
+  - Aceptación · RF-15, RF-16, RF-18, RF-19: compila, lint limpio; tope diario, agente, 4 alertas, plan gratuito.
+
+- [x] **T020** Verificadores y CI
+  - Archivos · `scripts/verify-ha-iac.mjs`, `scripts/verify-security-free.mjs`, `.github/workflows/iac.yml`.
+  - Agente · `qa-go`. Dependencia · T019.
+  - Aceptación · CA-10 y CA-11 con contrapruebas.
+
+- [x] **T021** Logs JSON de la API hacia el syslog
+  - Archivos · `internal/platform/logger/logger.go` y su prueba, `deploy/ha/logging-syslog.yml`, `deploy/remote-deploy.sh`.
+  - Agente · `dev-go`. Dependencia · —.
+  - Aceptación · RF-17: staging escribe JSON; la capa de logs solo se suma si existe el archivo; sin ella nada cambia.
+
+- [x] **T022** Runbook de observabilidad y documentos
+  - Archivos · `docs/seguridad/observabilidad-runbook.md`, `memoria.md`, `ROADMAP.md`.
+  - Agente · `spec-writer`. Dependencia · T019–T021.
+
+- [ ] **T023** Aplicar en staging (what-if, creación, capa de logs, alerta de prueba)
+  - Agente · `devops-mcp`, con aprobación por llamada. Dependencia · PR fusionado y aprobación humana.
+  - Aceptación · CA-12 y el costo del primer mes leído en Cost Management.
+
 ## Fase 4 (fuera de esta spec)
 
 - [ ] **F4-01** JWT ES256 con `kid`, rotación sin corte y clave en Key Vault (BE-A con `devops-mcp`). Requiere spec o enmienda propias.

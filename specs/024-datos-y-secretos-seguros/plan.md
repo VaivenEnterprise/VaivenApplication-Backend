@@ -41,6 +41,13 @@ flowchart LR
 - **Riesgo residual (se cierra en la fase 4).** El env sigue entrando al contenedor como variables de entorno: Docker conserva una copia en la configuración del contenedor (`docker inspect`, `/var/lib/docker/containers/…`). Lo que se elimina es el `.env` en el directorio del proyecto, en el historial y en las copias de trabajo. La fase 4 evalúa que la API lea Key Vault o archivos de secretos directamente.
 - **Fase 4 (fuera de esta spec).** JWT ES256 con `kid`: la clave privada en Key Vault, `kid` en los tokens, y rotación sin corte aceptando la clave anterior mientras viva el último token. Toca `internal/platform/security` y `internal/auth` (BE-A).
 
+### Fase 3 — Observabilidad de costo cero
+
+- **Bicep.** `infra/modules/ha-observability.bicep` (módulo 8 de `ha.bicep`): workspace `PerGB2018`, 30 días, `workspaceCapping.dailyQuotaGb: 0.15`; regla de recolección Linux (syslog); extensión `AzureMonitorLinuxAgent` y asociación a cada VM; grupo de acción por correo (`VAIVEN_ALERT_EMAIL`, nunca en el repositorio); 2 alertas de métrica (sondeo del balanceador `DipAvailability` por VM y puerto; `VmAvailabilityMetric`) y 2 alertas de registros cada 15 minutos (5xx; ráfaga de `auth.login_failed`/`refresh_reuse`). `infra/security-free.bicep` (ámbito de suscripción): `Microsoft.Security/pricings` en `Free` (incluye `CloudPosture`, Foundational CSPM), en serie.
+- **Logs de la API.** El logger escribe JSON también en `staging` (antes solo `production`). `deploy/ha/logging-syslog.yml` cambia el driver a `syslog` (facility `local1`, etiqueta `vaiven-api`, no bloqueante); es opt-in: `remote-deploy.sh` lo suma si existe `/opt/vaiven/<entorno>/docker-compose.logging.yml`. Lo que no entra: logs de MongoDB y Redis (volumen) y los `request` que no son 5xx (se descartan en el agente: la cuota vale más que el detalle).
+- **Cuota.** 0,15 GB/día × 31 < 5 GB: aunque algo genere ruido, la ingesta se detiene al tope (la alerta de «sin datos» no se incluye: sería una regla de pago). Las líneas de seguridad y los 5xx son lo último que debería quedarse sin cuota, por eso el filtro está en el origen.
+- **Riesgos.** (1) Soporte del agente en Ubuntu 24.04 arm64: documentado como compatible; si la extensión falla, las VMs no se ven afectadas (la alerta de métrica no depende del agente). (2) `VmAvailabilityMetric` y `DipAvailability` se confirman en la ventana (el piloto mostró que `DipAvailability` no existe en un balanceador interno; en el público Standard sí). (3) El driver syslog necesita `/dev/log` (rsyslog): por eso es opt-in y reversible.
+
 ## 2. Modelo de amenazas (STRIDE, resumen)
 
 | Amenaza | Vector | Control de esta spec |
@@ -61,7 +68,12 @@ flowchart LR
 | Service endpoint de la subred | 0 |
 | Identidad administrada | 0 |
 | Margen (diagnóstico, más despliegues) | ≈ 1 |
-| **Total estimado** | **≈ USD 1 (tope del plan bancario)** |
+| Log Analytics: ingesta ≤ 4,65 GB/mes (tope diario 0,15 GB) dentro de los 5 GB gratuitos; retención 30 días incluida | 0 |
+| Azure Monitor Agent, regla de recolección, grupo de acción por correo (≤ 1 000 correos gratis) | 0 |
+| Alertas de métrica (≈ 6 series, dentro de las 10 gratuitas) | 0 |
+| Alertas de registros: 2 reglas con evaluación cada 15 min (tarifa pública ≈ 0,5 cada una; confirmar) | ≈ 1,0 |
+| Defender for Cloud, Foundational CSPM (plan gratuito) | 0 |
+| **Total estimado de la spec (Key Vault + observabilidad)** | **≈ USD 1–2 al mes; solo la observabilidad ≈ USD 1** |
 
 ## 4. Aplicación y reversión
 
