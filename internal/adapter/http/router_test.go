@@ -95,6 +95,33 @@ func TestReadyzUnavailable(t *testing.T) {
 	}
 }
 
+func TestReadyzProtectsDependencyDiagnostics(t *testing.T) {
+	const privateDiagnostic = "mongo-node-internal-test"
+	const requestID = "readyz-security-test"
+	h, _ := newTestRouter(errors.New(privateDiagnostic))
+	rec := do(h, http.MethodGet, "/readyz", map[string]string{"X-Request-Id": requestID})
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", rec.Code)
+	}
+	body := errorBody(t, rec)
+	if body["code"] != "service_unavailable" || body["requestId"] != requestID || rec.Header().Get("X-Request-Id") != requestID {
+		t.Errorf("error = %v, X-Request-Id=%q", body, rec.Header().Get("X-Request-Id"))
+	}
+	if strings.Contains(rec.Body.String(), privateDiagnostic) {
+		t.Error("la respuesta revela el diagnóstico interno de MongoDB")
+	}
+	for name, want := range map[string]string{
+		"X-Content-Type-Options":  "nosniff",
+		"X-Frame-Options":         "DENY",
+		"Referrer-Policy":         "no-referrer",
+		"Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+	} {
+		if got := rec.Header().Get(name); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+}
+
 func TestNotFound(t *testing.T) {
 	h, _ := newTestRouter(nil)
 	rec := do(h, http.MethodGet, "/no-existe", map[string]string{"X-Request-Id": "abc"})
