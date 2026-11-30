@@ -36,3 +36,13 @@ variable "alert_scan_period_seconds" {
   type        = number
   default     = 1800
 }
+
+variable "ssl_expiration_days" {
+  description = "Días de aviso antes de que venza el certificado TLS. null en el plan gratuito de Better Stack (no lo admite); 14 con plan de pago."
+  type        = number
+  default     = null
+  validation {
+    condition     = var.ssl_expiration_days == null || try(contains([1, 2, 3, 7, 14, 30, 60], var.ssl_expiration_days), false)
+    error_message = "Debe ser null o uno de 1, 2, 3, 7, 14, 30 o 60."
+  }
+}
