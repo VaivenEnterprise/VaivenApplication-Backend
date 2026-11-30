@@ -124,7 +124,7 @@ func clientOptions(uri string, timeout time.Duration) *options.ClientOptions {
 // dado, con TLS 1.2 como mínimo. Verifica el certificado y el nombre del
 // servidor contra el host de la conexión (SAN). Lo comparten MongoDB y Redis.
 func TLSConfig(caFile string) (*tls.Config, error) {
-	pem, err := os.ReadFile(caFile)
+	pem, err := os.ReadFile(caFile) //nolint:gosec // ruta de la CA elegida por el operador (MONGO_TLS_CA_FILE)
 	if err != nil {
 		return nil, fmt.Errorf("%w: no se pudo leer la CA de TLS: %w", ErrInvalidParams, err)
 	}

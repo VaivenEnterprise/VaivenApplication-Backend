@@ -18,7 +18,7 @@ func TestDataTLSPolicy(t *testing.T) {
 		vars []string // variables que el error debe nombrar; vacío = sin error
 	}{
 		{"servicios internos en claro (VM1 antes de migrar)", func(e env) { e["MONGO_URI"] = mongoLocal }, nil},
-		{"localhost en claro", func(e env) {}, nil},
+		{"localhost en claro", func(_ env) {}, nil},
 		{"Mongo por IP privada sin TLS", func(e env) { e["MONGO_URI"] = mongoVM2 }, []string{"MONGO_URI"}},
 		{"Mongo por IP privada con CA", func(e env) { e["MONGO_URI"] = mongoVM2; e["MONGO_TLS_CA_FILE"] = "/tls/ca.crt" }, nil},
 		{"Mongo por IP privada con tls=true", func(e env) { e["MONGO_URI"] = mongoVM2 + "&tls=true" }, nil},

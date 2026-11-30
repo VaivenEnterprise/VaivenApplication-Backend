@@ -60,7 +60,7 @@ func NewClient(url, appEnv string, options ...Option) (*Client, error) {
 		if opts.TLSConfig == nil {
 			return nil, fmt.Errorf("redis: %w: REDIS_TLS_CA_FILE exige una URL rediss://", ErrInvalidTLS)
 		}
-		pem, err := os.ReadFile(st.tlsCAFile)
+		pem, err := os.ReadFile(st.tlsCAFile) //nolint:gosec // ruta de la CA elegida por el operador (REDIS_TLS_CA_FILE)
 		if err != nil {
 			return nil, fmt.Errorf("redis: %w: no se pudo leer el archivo", ErrInvalidTLS)
 		}
