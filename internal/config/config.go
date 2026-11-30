@@ -22,6 +22,7 @@ const (
 type Config struct {
 	AppEnv     string
 	AppVersion string
+	AppSemver  string
 
 	HTTPAddr         string
 	HTTPReadTimeout  time.Duration
@@ -117,6 +118,7 @@ func load(lookup lookupFunc) (Config, error) {
 	cfg := Config{
 		AppEnv:              r.oneOf("APP_ENV", EnvDevelopment, EnvDevelopment, EnvTest, EnvStaging, EnvProduction),
 		AppVersion:          r.text("APP_VERSION", "dev"),
+		AppSemver:           r.text("APP_SEMVER", ""),
 		HTTPAddr:            r.text("HTTP_ADDR", ":8080"),
 		HTTPReadTimeout:     r.duration("HTTP_READ_TIMEOUT", 10*time.Second),
 		HTTPWriteTimeout:    r.duration("HTTP_WRITE_TIMEOUT", 15*time.Second),

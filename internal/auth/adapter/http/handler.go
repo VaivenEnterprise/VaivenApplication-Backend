@@ -239,6 +239,7 @@ func (h handlers) deleteMe(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h handlers) getUser(w http.ResponseWriter, r *http.Request) {
+	// nosemgrep: vaiven-handler-id-without-authenticated-user -- perfil público por diseño: solo campos públicos
 	p, err := h.svc.PublicProfile(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
 		h.fail(w, r, err)

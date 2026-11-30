@@ -123,3 +123,47 @@ La versión nueva arrancó, pero no respondió `/healthz` o `/api/v1/meta` con s
 ### Conexión a Azure que se corta (`ConnectionResetError 10054`)
 
 Es intermitente y viene de la red local. Repite el comando o usa Azure Cloud Shell, que no depende de tu conexión.
+
+## 6. Producción: workflow `deploy-production.yml` (spec 018, T032)
+
+Producción solo recibe una imagen **construida desde un commit de `main`, firmada y verificada por digest**, con **aprobación humana**. Cierra la alta H3 (antes `scripts/deploy-production.sh` usaba una imagen ya cargada sin verificar firma).
+
+**Flujo** (*Actions → Deploy production → Run workflow*, siempre desde la rama `main`; entradas `action` = `deploy` | `rollback` y `commit` opcional, vacío = punta de `main`):
+
+1. `prepare`: exige `refs/heads/main`, que el commit esté en `main` (`compare main...<sha>` = `behind`/`identical`) y que su CI por push esté en verde.
+2. `build`: construye con `--platform ${{ vars.IMAGE_PLATFORM || 'linux/amd64' }}` bajo la etiqueta propia `prod-<sha7>` (nunca reutiliza la imagen que firmó staging: otra identidad), escanea con Trivy por digest, genera el SBOM CycloneDX, **firma sin llaves y atesta**.
+3. `deploy` (`environment: production`: GitHub pausa aquí hasta que un revisor del entorno apruebe): `cosign verify` y `verify-attestation` con identidad restringida a `deploy-production.yml@refs/heads/main` y las dos pruebas negativas, **antes** de `azure/login` (OIDC del entorno). Una falla emite la alerta A6.
+4. Despliegue por `imagen@sha256:<digest>` con `.github/scripts/vm-run.sh` + `deploy/remote-deploy.sh` (`ENV_NAME=production`, puerto 443), una VM por vez, la de datos primero (`AZURE_VM_NAMES`). `remote-deploy.sh` rechaza en producción cualquier imagen sin digest.
+5. Humo HTTPS en `:443` (`/healthz`, `/readyz`, `/api/v1/meta` con `environment=production` y versión = commit). Si el despliegue o el humo fallan, **rollback automático** de las VMs que quedaron con la versión nueva (la que falló en su VM ya volvió sola) y el job termina en rojo.
+
+`action=rollback` revierte todas las VMs a `previous-tag` (también tras aprobación). `scripts/deploy-production.sh --rollback` queda solo como reversión de emergencia desde Cloud Shell si GitHub no está disponible: no acepta commits ni imágenes, por lo que no puede desplegar nada sin verificar.
+
+La comprobación estática `node --test .github/scripts/deploy-production.test.mjs` (en CI) falla si el workflow despliega sin `cosign verify`, sin `environment: production`, por etiqueta, o si el script manual vuelve a poder desplegar.
+
+### Pasos humanos (una sola vez; sin ellos el workflow no puede arrancar)
+
+1. **Entorno de GitHub:** *Settings → Environments → New environment* `production`; *Required reviewers* (al menos 1 persona distinta de quien lanza, y activar *Prevent self-review*); *Deployment branches* = solo `main`.
+2. **Identidad en Entra** (cuenta nueva; con `export MSYS_NO_PATHCONV=1` en Git Bash). Recomendado una app aparte para que staging no pueda tocar producción; el rol `Vaiven VM Run Command` ya existe en `rg-vaiven-ha`:
+
+   ```bash
+   SUB=$(az account show --query id -o tsv)
+   APP_ID=$(az ad app create --display-name gh-vaiven-deploy-production --query appId -o tsv)
+   SP_OID=$(az ad sp create --id "$APP_ID" --query id -o tsv)
+   printf '%s' '{"name":"github-env-production","issuer":"https://token.actions.githubusercontent.com","subject":"repo:VaivenEnterprise/VaivenApplication-Backend:environment:production","audiences":["api://AzureADTokenExchange"]}' > fic1.json
+   printf '%s' '{"name":"github-env-production-ids","issuer":"https://token.actions.githubusercontent.com","subject":"repo:VaivenEnterprise@342270598/VaivenApplication-Backend@1441499907:environment:production","audiences":["api://AzureADTokenExchange"]}' > fic2.json
+   az ad app federated-credential create --id "$APP_ID" --parameters @fic1.json
+   az ad app federated-credential create --id "$APP_ID" --parameters @fic2.json
+   for vm in vaiven1-vm vaiven2-vm; do
+     az role assignment create --assignee-object-id "$SP_OID" --assignee-principal-type ServicePrincipal \
+       --role "Vaiven VM Run Command" --scope "$(az vm show -g rg-vaiven-ha -n $vm --query id -o tsv)"
+   done
+   rm -f fic1.json fic2.json
+   echo "AZURE_CLIENT_ID=$APP_ID"
+   ```
+
+   (Variante: reutilizar la app `gh-vaiven-deploy-staging` añadiéndole las dos credenciales; es más simple pero comparte identidad con staging. El subject incluye `environment:production`, así que solo un job de ese entorno aprobado puede iniciar sesión.)
+3. **Variables del ENTORNO `production`** (*Environments → production → Environment variables*, no del repositorio): `AZURE_CLIENT_ID` (el de arriba), `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP` (`rg-vaiven-ha`), `AZURE_VM_NAMES` (`vaiven1-vm vaiven2-vm`, la de datos primero), `AZURE_HOST` (nombre DNS del balanceador, `apiHost`). `IMAGE_PLATFORM=linux/arm64` ya es variable de repositorio. Opcional: `ALERT_ASSIGNEES`.
+4. **Publicar el workflow en `main`** (PR `develop` → `main`, a decisión del equipo): *Run workflow* solo aparece cuando el archivo está en la rama por defecto. Primera prueba con `action=deploy` y un commit ya fusionado; aprobar en la pantalla del run.
+5. Evidencia: enlazar el run en `docs/seguridad/matriz-018.md` (C-06 en producción) y comprobar con `curl -s https://<apiHost>/api/v1/meta`.
+
+Riesgo conocido: la imagen se construye y firma **antes** de la aprobación (la firma no autoriza nada por sí sola: la verificación y el despliegue están tras el entorno). Quien tenga permiso de escritura puede disparar el workflow, pero sin revisores del entorno no se toca Azure.
