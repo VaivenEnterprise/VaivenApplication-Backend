@@ -188,6 +188,14 @@ La app móvil está fuera de este repositorio: todo lo del cliente queda **Sin e
 
 ### 3.5 Altas abiertas (0 críticas explotables sin credenciales)
 
+1. `.env` antiguo en el historial público (blob `36f7ffe6`, P-3 sin ejecutar); el paso 4 de la rotación P-2 sin verificar.
+2. Sin MFA para administradores (spec 019 en borrador).
+3. Producción se despliega sin `cosign verify` ni digest (018-T019 bloqueada).
+4. Tráfico VM2 → MongoDB/Redis sin TLS dentro de la VNet.
+5. Secretos en `.env` de las VMs sin Key Vault; JWT HS256 con un secreto compartido.
+6. Detección sin acreditar: alertas sin recepción real (C-10), sin `audit_log` ni logs centralizados.
+
+Medias relevantes: HSTS ausente en producción; VMs ARM sin Trusted Launch; SSH por NAT a un CIDR; un solo nodo de datos; mutación de `sanctions/domain` bajo el umbral.
 Ninguna se cierra en este informe; las seis siguen abiertas y la línea base sigue en **61/100** hasta que haya evidencia nueva.
 
 | # | Alta | Responsable | Spec / PR | Prueba de cierre | Costo estimado |
@@ -220,6 +228,53 @@ Medias relevantes: HSTS ausente en producción; VMs ARM sin Trusted Launch; SSH 
 | Trivy, CodeQL, ZAP | No se lanzaron en local | Cubiertos por CI |
 | Mutación | Corrida programada [45048990555](https://github.com/VaivenEnterprise/VaivenApplication-Backend/actions/runs/45048990555) (2026-11-22) | **FALLO**: `internal/sanctions/domain` 73,7 % de eficacia (umbral 75 %). Corregido en el PR #141 (eficacia 100 %, workflow Mutation 46200918467 verde) |
 
+## 5. SPEC-021 en copia aislada
+
+Respaldo `vaiven/backups/staging/vaiven_staging_20261128T192302Z.archive.gz.enc` restaurado en una red podman aislada (mongo:7 replica set de 1 nodo, redis:7), con binarios de `9062500` y `.env` sintético. No se tocó Azure.
+
+| Paso | Resultado |
+|---|---|
+| Restauración | 1955 documentos, 0 diferencias de conteo en 19 colecciones (el respaldo no publica `sha256`) |
+| `verify-no-nulls` antes | 542 null en 6 colecciones (bookings, conversations, items, notifications, refresh_tokens, users) |
+| Índices | 51 OK tras arrancar la API (3 faltaban en el respaldo y los crea la API al arrancar) |
+| Dry-run | 330 documentos cambiarían (incluye fixtures clonados) |
+| Apply | 330 modificados; conteos sin cambios (solo `$unset`) |
+| `verify-no-nulls` después | **0** (exit 0) |
+| Segunda pasada | **0 cambios** (idempotente) |
+| HTTP antes/después | **0 diferencias estructurales** en 21 capturas y 0 incumplimientos del OpenAPI: nullable sigue en `null`, arreglos en `[]`, `nextCursor` igual, estados históricos con 200 |
+| Baja | Contraseña errónea 403; con reservas activas 409; sin reservas 204. Contraparte: 70/70 lecturas con 200, «Cuenta eliminada», chat con 409. `verify-no-nulls` sigue en 0 |
+| `enforce-validators` (dry-run) | 18/19 colecciones pasarían a estricto; no se aplicó |
+| Limpieza | Contenedores, red, volúmenes, respaldo descifrado y secretos temporales borrados |
+
+Limitaciones: creación de objetos y calificación por API no probadas (requieren Cloudinary real); cuentas sintéticas con datos clonados.
+
+Estado en los entornos reales (solo lectura, `verify-no-nulls`): staging nuevo **542 null**, producción nueva (base restaurada) **24 null**. La migración, el endurecimiento de validadores y cualquier restauración **requieren aprobación explícita por entorno** y pasan por devops-mcp.
+
+## 6. Pasada en cuatro dispositivos (diseño; todo pendiente)
+
+Ningún dispositivo ni build de la app estuvo disponible para esta evaluación. Todas las celdas quedan **PENDIENTE**.
+
+| Dispositivo | Cuenta | Plataforma | Build actual | Build candidata |
+|---|---|---|---|---|
+| D1 | A | Android (pendiente de definir) | PENDIENTE | PENDIENTE |
+| D2 | A, segunda sesión | iOS (pendiente de definir) | PENDIENTE | PENDIENTE |
+| D3 | B | Android | PENDIENTE | PENDIENTE |
+| D4 | C | iOS | PENDIENTE | PENDIENTE |
+
+| # | Caso | Dispositivos | Resultado esperado | Resultado |
+|---|---|---|---|---|
+| 1 | Perfil: ver y editar; campos ausentes, `null` y presentes (`phone`, `ratingAverage`) | D1–D4 | Sin cierres; `null` se muestra vacío | PENDIENTE |
+| 2 | Objeto con fotos; reserva B → A; aceptar | D1, D3 | Estados coherentes en ambas | PENDIENTE |
+| 3 | Chat A–B; reinicio de la app y reconexión | D1, D3 | Mensajes sin duplicar; no leídos correctos | PENDIENTE |
+| 4 | Baja de A con reserva activa | D1 | 409 con mensaje claro; sesión sigue | PENDIENTE |
+| 5 | Baja de A sin reservas | D1 | 204; D2 (segunda sesión de A) recibe 401 en ≤60 s y vuelve al login sin cierre | PENDIENTE |
+| 6 | B y C tras la baja de A: reservas, chat, calificaciones, incidencias | D3, D4 | «Cuenta eliminada», chat cerrado (409), sin 5xx, foto ausente tolerada | PENDIENTE |
+| 7 | Sesión revocada por logout en D1 | D1, D2 | D2 pide login sin cierre | PENDIENTE |
+| 8 | Tokens: almacenamiento seguro (Keystore/Keychain), sin cookies | D1–D4 | Tokens fuera de almacenamiento plano | PENDIENTE |
+| 9 | SMTP (solo si se habilita en staging): verificación, recuperación, revocación de sesiones al cambiar contraseña | D1, D2 | Código llega; sesiones viejas revocadas | PENDIENTE (SMTP apagado) |
+| 10 | IA (solo si se habilita): entrada normal en español, datos sintéticos, salida válida, permisos, proveedor caído → degradación | D3 | Respuesta válida o error controlado, sin cierre | PENDIENTE |
+
+Criterio de aprobación: 0 cierres y 0 respuestas 5xx inesperadas en los cuatro dispositivos, con captura de pantalla y `requestId` de cada error.
 ## 5. SPEC-021: prueba en copia aislada y preparación de staging
 
 **Probar no es autorizar.** La copia aislada demuestra que la migración funciona sobre una réplica de los datos; **no** autoriza a aplicarla. Aplicar en staging, endurecer validadores o restaurar requiere una decisión explícita por entorno (sección 11). En producción no se preparó ni se ejecutó nada.
@@ -392,6 +447,13 @@ Riesgos residuales: VM1 es punto único de fallo para datos y certificado; ZAP, 
 
 | Criterio GO | Staging | Producción |
 |---|---|---|
+| Puntuación ≥91/100 | ✗ 61/100 | ✗ 61/100 |
+| 0 altas o críticas abiertas | ✗ 6 altas (§3.5) | ✗ 6 altas |
+| Pruebas obligatorias aprobadas | ✗ mutación con fallo abierto hasta fusionar el PR #141; null en la base (542) | ✗ sin desplegar; 24 null |
+| 0 cierres ni 5xx en 4 dispositivos | ✗ sin evidencia (§6) | ✗ sin evidencia |
+| **Decisión** | **NO-GO** | **NO-GO** |
+
+Evidencias que faltan para reconsiderar: (1) corrida verde de mutación tras fusionar el PR #141; (2) `verify-no-nulls` = 0 en cada entorno tras la migración aprobada; (3) resultados de los 10 casos en D1–D4 con builds actual y candidata; (4) corrida de ZAP isolated sobre el SHA a liberar; (5) cierre de las 6 altas; (6) ≥91/100 recalculado con evidencia.
 | Puntuación ≥91/100 | ✗ 61/100 (línea base) | ✗ 61/100 |
 | 0 altas o críticas abiertas | ✗ 6 altas (§3.5); H7 cerrada en staging | ✗ 7 altas (H7 abierta en producción) |
 | Pruebas obligatorias aprobadas | ✗ mutación intermitente en `reco/domain/model` (§2.1); null en la base: 0 y baja 204 tras corregir H7 (§5.5) | ✗ sin desplegar; 24 null |

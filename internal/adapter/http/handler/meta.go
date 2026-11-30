@@ -9,8 +9,10 @@ import (
 
 // MetaInfo son los datos fijos que expone /api/v1/meta.
 type MetaInfo struct {
-	Name        string
-	Version     string
+	Name    string
+	Version string
+	// SemVer es la versión semántica de la aplicación (CHANGELOG.md); vacía la omite.
+	SemVer      string
 	Environment string
 	// Features son las funciones opcionales encendidas (spec 014, RF-06 y RF-16;
 	// spec 015, RF-10).
@@ -27,6 +29,7 @@ type MetaFeatures struct {
 type metaResponse struct {
 	Name        string       `json:"name"`
 	Version     string       `json:"version"`
+	SemVer      string       `json:"semver,omitempty"`
 	Environment string       `json:"environment"`
 	ServerTime  string       `json:"serverTime"`
 	Features    MetaFeatures `json:"features"`
@@ -45,6 +48,7 @@ func meta(info MetaInfo, now func() time.Time) http.HandlerFunc {
 		respond.JSON(w, http.StatusOK, metaResponse{
 			Name:        info.Name,
 			Version:     info.Version,
+			SemVer:      info.SemVer,
 			Environment: info.Environment,
 			ServerTime:  now().UTC().Format(time.RFC3339),
 			Features:    info.Features,

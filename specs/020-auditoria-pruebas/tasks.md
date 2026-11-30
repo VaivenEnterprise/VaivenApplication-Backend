@@ -65,10 +65,11 @@
 
 > Condición de desbloqueo: la spec 021 fusionada en `develop`, para partir de sus repositorios y esquemas. No empezar antes.
 
-- [ ] **T008** Dominio y puerto de auditoría con cadena de hash
+- [x] **T008** Dominio y puerto de auditoría con cadena de hash
   - Archivos: `internal/audit/` (`entry.go`, `chain.go`, `recorder.go` y pruebas)
   - Agente: `dev-go` · Dueño: BE-B · Depende de: spec 021 fusionada
   - Aceptación: RF-02, RF-04, RNF-03, RNF-05; catálogo cerrado de acciones (RF-03); campos sin datos personales ni secretos; hash SHA-256 y génesis conocidos; cobertura ≥ 80 %
+  - Verificado localmente: SHA-256 contrastado con un vector independiente, UTC en milisegundos, entradas inválidas rechazadas, 100 % de cobertura del paquete, `go vet`, lint del paquete y suite unitaria en verde. La persistencia y su activación corresponden a tareas posteriores.
   - Refs: RF-02 a RF-04
 
 - [ ] **T009** Repositorio MongoDB de `audit_log` (solo insertar) y permisos
@@ -100,6 +101,13 @@
   - Agente: `qa-go` · Dueño: BE-B · Depende de: T003
   - Aceptación: 429 con `Retry-After` y sobre estándar, por IP y por identidad, en `POST /auth/email-verification/request`, `/auth/email-verification/confirm` y `/auth/password-reset/confirm`; 429 en `GET /recommendations` y `DELETE /recommendations/history` (límite de lecturas compartido, por persona); las cotas de `TestEveryOperationIsClassified` (≥ 73 operaciones) y `TestProtectedOperationsRequireSession` (≥ 64 protegidas) coinciden con el contrato actual, de modo que una operación que desaparece falla
   - **Hecho (2026-11-28):** pruebas unitarias sin contenedores; verificadas en verde con `-race`.
+
+- [x] **T019** Cerrar los huecos de cobertura directa de liveness, readiness y categorías
+  - Archivos: `internal/adapter/http/readyz_integration_test.go`, `internal/adapter/http/router_test.go`, `cmd/api/routes_security_test.go`.
+  - Agente: `qa-go` · Dueño: BE-B · Depende de: T003, T018 y pruebas de infraestructura de la spec 002.
+  - Aceptación: `/healthz` devuelve 200 por HTTP antes y después de detener MongoDB en el entorno aislado de integración, con respuesta válida según OpenAPI. `/readyz` oculta la causa del fallo, conserva el identificador de petición y aplica las cabeceras de seguridad. `/api/v1/categories` rechaza la solicitud anónima y acepta una sesión de usuario válida sin permitir almacenar la respuesta autenticada en cachés compartidas.
+  - Verificación: integrada en el [PR #160](https://github.com/VaivenEnterprise/VaivenApplication-Backend/pull/160). Pasaron la suite unitaria local, la integración con MongoDB 7 real y [CI obligatoria](https://github.com/VaivenEnterprise/VaivenApplication-Backend/actions/runs/46369430405), junto con el [ZAP aislado](https://github.com/VaivenEnterprise/VaivenApplication-Backend/actions/runs/46369430347).
+  - Refs: 020 RF-14 · 002 RF-04 y RF-05 · 018 RF-01 · Art. VI, VII y IX.
 
 ## Fase 3 — cierre de C-10 (tareas humanas)
 
@@ -140,3 +148,17 @@
   - Agente: `qa-go` · Dueño: BE-B · Depende de: ninguna
   - Aceptación: eficacia de mutación de `internal/sanctions/domain` ≥ 90 % (antes 73,7 %); sin cambios de código de producción
   - Refs: spec 017 T010
+
+## Controles DevSecOps adicionales (T050 a T053)
+
+- [ ] **T051** Verificar lecturas administrativas con ZAP en modo pasivo
+  - Archivos: `.github/workflows/zap-isolated.yml`, `scripts/zap-admin-passive.sh`.
+  - Agente: `qa-go` · Dueño: BE-B · Depende de: T006 y del comando `create-admin`.
+  - Aceptación: ZAP observa dos lecturas de administración autenticadas (incidencias y reportes) en la red efímera sin salida. La comprobación falla si ambas rutas no devuelven 200 durante el escaneo, si cambia el alcance de solo lectura o si aparece un hallazgo alto fuera de excepción. Los artefactos públicos excluyen credenciales e informes crudos de la sesión administrativa.
+  - Refs: RF-18 · `docs/seguridad/pentest-interno.md` §6.
+
+- [x] **T050** [P] Semgrep OSS en CI con reglas propias
+  - Archivos: `.semgrep/vaiven.yml`, `scripts/semgrep.sh`, `.github/workflows/ci.yml`, marcas `nosemgrep` justificadas en `internal/auth/adapter/http/handler.go`, `internal/ratings/adapter/http/handler.go`, `internal/reco/domain/synth/synth.go`
+  - Agente: `qa-go` / devsecops · Dueño: BE-B · Depende de: ninguna
+  - Aceptación: job «Semgrep» (imagen `semgrep/semgrep` 1.100.0 fijada por digest, sin telemetría) en la puerta «Required checks»; 4 reglas con severidad ERROR: (a) sin `mongo`/`bson` en `internal/*/domain` ni `internal/*/usecase`; (b) heurística de owner-check (handler que lee `{id}` sin usar `viewer(r)`/`userID(r)`/`auth.UserID`/`auth.Role`); (c) sin `math/rand`; (d) sin claves tipo password/token/secret en logs `slog`; cero hallazgos vigentes (excepciones: perfil público `GET /users/{id}`, calificaciones públicas y datos sintéticos de `reco/domain/synth`, cada una con `nosemgrep` comentado)
+  - Refs: pentest interno §6, OWASP A01

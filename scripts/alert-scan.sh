@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/alert-scan.sh — cuenta, EN LA VM, las señales de las alertas A1 a A4
 # (spec 018, C-10) en los registros recientes de la API de un entorno. Solo
-# lee: no cambia nada. Imprime UNA línea JSON con conteos; nunca imprime líneas
+# lee: no cambia nada. Imprime UNA línea JSON con conteos o un error; nunca imprime líneas
 # de registro, ids de usuario, correos ni tokens.
 #
 #   bash alert-scan.sh <staging|production> [ventana, p. ej. 35m]
@@ -20,7 +20,12 @@ if ! docker inspect "$C" >/dev/null 2>&1; then
   exit 0
 fi
 
-L=$(docker logs --since "$WINDOW" "$C" 2>&1 || true)
+if ! L=$(docker logs --since "$WINDOW" "$C" 2>&1); then
+  # Run Command puede ignorar el código de salida remoto. El evaluador
+  # rechaza el error estructurado sin publicar los registros capturados.
+  echo 'ALERT_COUNTS {"error":"no se pudieron leer los registros de la API"}'
+  exit 0
+fi
 count() { printf '%s\n' "$L" | grep -cE -- "$1" || true; }
 
 requests=$(count 'msg=request|"msg":"request"')
