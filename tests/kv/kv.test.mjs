@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, before, beforeEach, describe, test } from 'node:test';
 
-const TOKEN = 'token-de-prueba-no-real-0123456789';
+const TOKEN = 'token-ficticio';
 const root = resolve(import.meta.dirname, '..', '..');
 const script = name => join(root, 'deploy', name);
 
@@ -89,10 +89,10 @@ const run = (name, args, extraEnv = {}) =>
   });
 
 const stagingSecrets = {
-  'staging-MONGO-URI': 'mongodb://vaiven_app:clave-mongo-xyz@mongo:27017/vaiven_staging?replicaSet=rs0',
+  'staging-MONGO-URI': 'mongodb://vaiven_app:ficticio-a@mongo:27017/vaiven_staging?replicaSet=rs0',
   'staging-MONGO-DB': 'vaiven_staging',
-  'staging-REDIS-URL': 'rediss://vaiven_staging:clave-redis-abc@redis:6379/0',
-  'staging-JWT-ACCESS-SECRET': 'jwt-secreto-de-prueba-0123456789abcdef0123456789abcdef',
+  'staging-REDIS-URL': 'rediss://vaiven_staging:ficticio-b@redis:6379/0',
+  'staging-JWT-ACCESS-SECRET': 'valor-ficticio-jwt',
   'staging-MONGO-TLS-CA-FILE': '/tls/ca.crt',
 };
 const seed = () => {
@@ -195,10 +195,10 @@ describe('kv-import.sh y kv-verify.sh', () => {
     '# comentario',
     '',
     'APP_ENV=staging',
-    'MONGO_URI=mongodb://vaiven_app:clave-mongo-xyz@mongo:27017/vaiven_staging',
-    'REDIS_URL=rediss://vaiven_staging:clave-redis-abc@redis:6379/0',
+    'MONGO_URI=mongodb://vaiven_app:ficticio-a@mongo:27017/vaiven_staging',
+    'REDIS_URL=rediss://vaiven_staging:ficticio-b@redis:6379/0',
     'VACIA=',
-    'JWT_ACCESS_SECRET=jwt-secreto-de-prueba-0123456789abcdef0123456789abcdef',
+    'JWT_ACCESS_SECRET=valor-ficticio-jwt',
     'MONGO_DB=vaiven_staging',
     'REPETIDA=primera',
     'REPETIDA=segunda',
@@ -216,7 +216,7 @@ describe('kv-import.sh y kv-verify.sh', () => {
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /staging-JWT-ACCESS-SECRET/);
     assert.equal(mock.secrets.size, 0);
-    noSecretsIn(r.stdout + r.stderr, ['clave-mongo-xyz', 'clave-redis-abc']);
+    noSecretsIn(r.stdout + r.stderr, ['ficticio-a', 'ficticio-b']);
   });
 
   test('importa, es idempotente y detecta cambios', async () => {
@@ -227,7 +227,7 @@ describe('kv-import.sh y kv-verify.sh', () => {
     assert.match(r.stdout, /6 secretos escritos, 0 sin cambio/);
     assert.equal(mock.secrets.get('staging-REPETIDA').value, 'segunda', 'la última definición gana');
     assert.ok(!mock.secrets.has('staging-VACIA'), 'las variables vacías se omiten');
-    noSecretsIn(r.stdout + r.stderr, ['clave-mongo-xyz', 'clave-redis-abc', 'jwt-secreto']);
+    noSecretsIn(r.stdout + r.stderr, ['ficticio-a', 'ficticio-b', 'valor-ficticio-jwt']);
 
     r = await run('kv-import.sh', ['staging']);
     assert.match(r.stdout, /0 secretos escritos, 6 sin cambio/);
@@ -244,7 +244,7 @@ describe('kv-import.sh y kv-verify.sh', () => {
     assert.equal((await run('kv-import.sh', ['staging'])).status, 0);
     assert.equal((await run('kv-fetch.sh', ['staging'])).status, 0);
     const got = new Map(readFileSync(join(work, 'run', 'staging.env'), 'utf8').trim().split('\n').map(l => l.split(/=(.*)/s).slice(0, 2)));
-    assert.equal(got.get('MONGO_URI'), 'mongodb://vaiven_app:clave-mongo-xyz@mongo:27017/vaiven_staging');
+    assert.equal(got.get('MONGO_URI'), 'mongodb://vaiven_app:ficticio-a@mongo:27017/vaiven_staging');
     assert.equal(got.get('APP_ENV'), 'staging');
   });
 
@@ -258,7 +258,7 @@ describe('kv-import.sh y kv-verify.sh', () => {
     assert.match(r.stdout, /0 problemas/);
     assert.match(r.stdout, /OK +MONGO_URI/);
     assert.match(r.stdout, /GENERADO .* coincide con el vault/);
-    noSecretsIn(r.stdout + r.stderr, ['clave-mongo-xyz', 'clave-redis-abc', 'jwt-secreto']);
+    noSecretsIn(r.stdout + r.stderr, ['ficticio-a', 'ficticio-b', 'valor-ficticio-jwt']);
   });
 
   test('verify: detecta diferencia, faltante, sobrante y permisos', async () => {
@@ -276,7 +276,7 @@ describe('kv-import.sh y kv-verify.sh', () => {
     assert.match(r.stdout, /FALTA_EN_KV +REDIS_URL/);
     assert.match(r.stdout, /SOLO_EN_KV +SOBRANTE/);
     assert.match(r.stdout, /PERMISOS/);
-    noSecretsIn(r.stdout + r.stderr, ['clave-mongo-xyz', 'clave-redis-abc', 'cambiado']);
+    noSecretsIn(r.stdout + r.stderr, ['ficticio-a', 'ficticio-b', 'cambiado']);
   });
 
   test('importar sin permiso de escritura falla con un mensaje claro', async () => {
