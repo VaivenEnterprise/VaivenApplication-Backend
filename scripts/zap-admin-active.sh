@@ -67,12 +67,12 @@ docker logs --since "$start" api 2>&1 \
   | grep -E 'method=(GET|POST) path=/api/v1/admin/' \
   | grep -vE 'status=(401|403) ' \
   | sed -E 's/.*method=([A-Z]+) path=([^ ?]+).*/\1 \2/' \
-  | sed -E 's#/(incidents|users|reports)/[^/ ]+#/\1/{id}#' | sort | uniq -c > zap-work/admin-active-coverage.txt
+  | sort | uniq -c > zap-work/admin-active-coverage.txt
 cat zap-work/admin-active-coverage.txt
 missing=0
-for op in 'GET /api/v1/admin/incidents' 'POST /api/v1/admin/incidents/{id}/notes' 'POST /api/v1/admin/incidents/{id}/close' \
-          'POST /api/v1/admin/users/{id}/sanctions' 'GET /api/v1/admin/reports' 'POST /api/v1/admin/reports/{id}/resolve'; do
-  if ! grep -Fq " $op" zap-work/admin-active-coverage.txt; then
+for op in "GET /api/v1/admin/incidents" "POST /api/v1/admin/incidents/[^/ ]*/notes" "POST /api/v1/admin/incidents/[^/ ]*/close" \
+          "POST /api/v1/admin/users/[^/ ]*/sanctions" "GET /api/v1/admin/reports" "POST /api/v1/admin/reports/[^/ ]*/resolve"; do
+  if ! grep -Eq " $op/?$" zap-work/admin-active-coverage.txt; then
     echo "::error::el escaneo admin activo no alcanzo: $op" >&2
     missing=1
   fi
