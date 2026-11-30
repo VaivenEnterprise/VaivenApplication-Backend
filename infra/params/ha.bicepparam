@@ -18,3 +18,7 @@ param securityType = 'Standard'
 param dnsLabel = readEnvironmentVariable('VAIVEN_DNS_LABEL')
 param adminSourceCidr = readEnvironmentVariable('VAIVEN_ADMIN_CIDR')
 param sshPublicKey = readEnvironmentVariable('VAIVEN_SSH_PUBLIC_KEY')
+// Key Vault (spec 024, fase 2). Sin secretos: el administrador es un id de objeto de
+// Entra ID (opcional) y la ventana de importación está apagada salvo que se pida.
+param keyVaultAdminObjectId = readEnvironmentVariable('VAIVEN_KV_ADMIN_OID', '')
+param keyVaultImportWindow = readEnvironmentVariable('VAIVEN_KV_IMPORT', 'false') == 'true'
