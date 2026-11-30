@@ -2,9 +2,10 @@
 # En Windows usar Git Bash o WSL; sin make, ejecutar el comando de cada objetivo.
 
 APP_VERSION ?= dev
+APP_SEMVER  ?=
 BIN_DIR     := bin
 BIN         := $(BIN_DIR)/api$(shell go env GOEXE)
-LDFLAGS     := -s -w -X main.version=$(APP_VERSION)
+LDFLAGS     := -s -w -X main.version=$(APP_VERSION) -X main.semver=$(APP_SEMVER)
 # -race necesita cgo (un compilador de C). Sin él (p. ej. Windows): make test RACE=
 RACE        ?= -race
 

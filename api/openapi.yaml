@@ -26,10 +26,8 @@ info:
 security:
   - bearerAuth: []
 servers:
-  - url: https://vaiven-staging.westus2.cloudapp.azure.com:8443
-    description: Staging (Azure)
-  - url: http://localhost:8080
-    description: Desarrollo local
+  - url: /
+    description: Mismo origen que sirve el contrato
 tags:
   - name: infraestructura
     description: Salud del proceso y de sus dependencias.
@@ -397,6 +395,11 @@ components:
           type: string
         version:
           type: string
+        semver:
+          type: string
+          pattern: '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+          description: Versión semántica de la aplicación (CHANGELOG.md). Opcional; se omite si el build no la trae. La API sigue en /api/v1 mientras sea compatible.
+          example: 1.0.0
         environment:
           type: string
           enum: [development, test, staging, production]

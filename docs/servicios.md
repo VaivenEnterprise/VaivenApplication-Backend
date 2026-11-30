@@ -139,6 +139,14 @@ La API crea `users` y `refresh_tokens` con su validador cuando no existen. En un
 
 `moderate` no revalida documentos antiguos que no cumplan; los nuevos y las actualizaciones de documentos válidos sí se validan.
 
+### Bitácora de auditoría de solo anexar (SPEC-020 T009)
+
+`audit_log` tiene un validador estricto e índices únicos de `seq` y `prevHash`. La operación `Provision` del adaptador de auditoría se reserva para una identidad de aprovisionamiento. Los registros incluyen dos marcas técnicas, `createdAt` y `updatedAt`, iguales a `at` porque los registros son inmutables para la API.
+
+Antes de conectar la bitácora a staging, DevOps debe instalar el esquema y conceder al usuario de la API únicamente `find` e `insert` sobre `audit_log`. Los permisos de MongoDB se acumulan entre roles. Retirar del usuario los roles amplios heredados sobre esa base, como `readWrite`, y preservar con permisos explícitos por colección el acceso necesario a los módulos existentes. Verificar los privilegios efectivos con el mismo usuario de la API: puede leer y anexar, y MongoDB rechaza modificaciones y eliminaciones con el código 13. Probar las operaciones normales de las demás colecciones antes de habilitar el cableado. La prueba local crea un usuario aislado con la política de solo anexar y usa dos clientes concurrentes.
+
+El repositorio reintenta hasta cinco veces una carrera de inserción fuera de una sesión de MongoDB. Dentro de una transacción, el llamador debe poder repetir toda la transacción ante una clave duplicada. Los correladores que se registren deben generarse en el servidor o proceder de una fuente de confianza.
+
 ## 10. Correo transaccional de cuenta (spec 023)
 
 La API inicia con `SMTP_ENABLED=false`. Para probar el envío real en staging, `devops-mcp` configura un relay SMTP aprobado con autenticación SASL PLAIN sobre TLS y un remitente autorizado. Azure admite la salida SMTP autenticada por TCP 587. [Conectividad SMTP saliente en Azure](https://learn.microsoft.com/es-es/troubleshoot/azure/virtual-network/troubleshoot-outbound-smtp-connectivity).
