@@ -29,6 +29,7 @@ import (
 	assistantmongo "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/assistant/adapter/mongo"
 	assistantsearch "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/assistant/adapter/search"
 	assistantusecase "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/assistant/usecase"
+	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/audit"
 	authhttp "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/adapter/http"
 	authimages "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/adapter/imagedestroyer"
 	authmongo "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/adapter/mongo"
@@ -260,8 +261,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	deletionTx := adaptermongo.NewTxRunner(db)
+	// Bitácora de auditoría inmutable (spec 020, Fase 2).
+	auditGuard := newAuditGuard(db, deletionTx, log)
 	deletion := accountDeletion{
-		Tx: adaptermongo.NewTxRunner(db),
+		Audit: auditGuard,
+		Tx:    deletionTx,
 		Erasers: []authusecase.Eraser{
 			bookingsmongo.NewEraser(db),
 			itemsmongo.NewEraser(db),
@@ -361,7 +366,7 @@ func run() error {
 	}
 	// Pagos registrados y detección de retrasos (spec 009).
 	paymentsSvc, err := paymentsusecase.NewService(paymentsusecase.Deps{
-		Repo: paymentsRepo, Bookings: bookingRepo, Notifier: notifier, Log: log,
+		Repo: paymentsRepo, Bookings: bookingRepo, Notifier: notifier, Log: log, Audit: auditGuard,
 	})
 	if err != nil {
 		return err
@@ -389,7 +394,7 @@ func run() error {
 		return err
 	}
 	incidentsSvc, err := incidentsusecase.NewService(incidentsusecase.Deps{
-		Repo: incidentsRepo, Bookings: bookingRepo, Images: imagesSvc, Users: userRepo, Notifier: notifier, Log: log,
+		Repo: incidentsRepo, Bookings: bookingRepo, Images: imagesSvc, Users: userRepo, Notifier: notifier, Log: log, Audit: auditGuard,
 	})
 	if err != nil {
 		return err
@@ -401,7 +406,7 @@ func run() error {
 		return err
 	}
 	sanctionsSvc, err := sanctionsusecase.NewService(sanctionsusecase.Deps{
-		Repo: sanctionsRepo, Incidents: incidentsRepo, Directory: userRepo, Admin: userRepo, Notifier: notifier, Log: log,
+		Repo: sanctionsRepo, Incidents: incidentsRepo, Directory: userRepo, Admin: userRepo, Notifier: notifier, Log: log, Audit: auditGuard,
 	})
 	if err != nil {
 		return err
@@ -426,7 +431,7 @@ func run() error {
 	}
 	reportsSvc, err := reportsusecase.NewService(reportsusecase.Deps{
 		Repo: reportsRepo, Items: itemsSvc, Messages: chatmongo.NewMessageReader(db),
-		Users: userRepo, Admin: userRepo, Notifier: notifier, Log: log,
+		Users: userRepo, Admin: userRepo, Notifier: notifier, Log: log, Audit: auditGuard,
 	})
 	if err != nil {
 		return err
@@ -594,6 +599,7 @@ type accountDeletion struct {
 	Pending authusecase.PendingDeletions
 	Images  authusecase.ImageDestroyer
 	Notices authusecase.NoticeSender
+	Audit   audit.Guard
 }
 
 // newAuthModule arma el módulo de la spec 003: argon2id, JWT, casos de uso y
@@ -622,6 +628,7 @@ func newAuthModule(cfg config.Config, log *slog.Logger, users *authmongo.UserRep
 		Revocations:  revocations,
 		Events:       authhttp.SlogEvents{Log: log},
 		Tx:           deletion.Tx,
+		Audit:        deletion.Audit,
 		Erasers:      deletion.Erasers,
 		Jobs:         deletion.Jobs,
 		Pending:      deletion.Pending,

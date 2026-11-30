@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/audit"
 	bookings "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/bookings/domain"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/notify"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/payments/domain"
@@ -62,6 +63,10 @@ type Deps struct {
 	Log      *slog.Logger
 	Now      func() time.Time // nil = time.Now
 	Location *time.Location   // nil = America/Mexico_City
+	// Audit registra reportes y confirmaciones de pago en la bitácora inmutable,
+	// en la misma transacción que el cambio (spec 020, RF-03, RF-05); apagado
+	// (valor cero) no audita.
+	Audit audit.Guard
 }
 
 // detectBatch acota cuántas reservas procesa cada pasada del detector.

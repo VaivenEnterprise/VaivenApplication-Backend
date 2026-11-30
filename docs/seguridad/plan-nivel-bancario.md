@@ -106,7 +106,7 @@ Dueño sugerido: **BE-A** (auth, spec 003) con móvil. Requiere contrato nuevo (
 |---|---|---|
 | **Registros centralizados** | Azure Monitor Agent → **Log Analytics** (los primeros 5 GB al mes son gratuitos; retención de 90 días). Solo los registros estructurados ya saneados | Consulta KQL de los eventos `auth.*` de las dos réplicas |
 | **Reglas de alerta** | Las 6 alertas de la spec 018 pasan a reglas de Log Analytics: login fallido en masa, reutilización de refresh, 403 en ráfaga, 5xx y revocación caída. Se suma «inicio de sesión de admin» | Simulacro: aviso en ≤ 5 min |
-| **Bitácora de auditoría inmutable** | Colección `audit_log` de solo anexar, con **cadena de hash** (cada registro lleva el hash del anterior) para las acciones de admin, sanciones, pagos, cambios de cuenta y accesos a datos personales. Copia diaria al almacenamiento WORM | Alterar un registro rompe la verificación de la cadena |
+| **Bitácora de auditoría inmutable** (implementada en la spec 020 Fase 2, 2026-11-29: `audit_log` + `admin audit-verify`; la copia WORM sigue pendiente) | Colección `audit_log` de solo anexar, con **cadena de hash** (cada registro lleva el hash del anterior) para las acciones de admin, sanciones, pagos, cambios de cuenta y accesos a datos personales. Copia diaria al almacenamiento WORM | Alterar un registro rompe la verificación de la cadena |
 | **Guardia** | Titular `JosephYanez27` más un **suplente**; recepción confirmada; simulacro de mesa cada trimestre | Acta del simulacro |
 | **Defender for Cloud** | CSPM básico (gratuito): **puntuación segura** como métrica del entorno de Azure | Puntuación ≥ 90 % |
 
