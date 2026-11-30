@@ -19,8 +19,7 @@ import (
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/platform/mongodb"
 )
 
-// TestIntegrationReadyz cubre CA-04 (Mongo activo → 200) y CA-03 (Mongo
-// detenido → 503 service_unavailable con requestId) usando el router real.
+// TestIntegrationReadyz comprueba readiness y liveness con MongoDB real.
 func TestIntegrationReadyz(t *testing.T) {
 	ctx := context.Background()
 
@@ -56,12 +55,14 @@ func TestIntegrationReadyz(t *testing.T) {
 	if code, _ := getReadyz(t, srv.URL); code != http.StatusOK {
 		t.Fatalf("/readyz con Mongo activo = %d, want 200", code)
 	}
+	checkHealthz(t, srv, "Mongo activo")
 
 	// CA-03: tras detener MongoDB, 503 con el envoltorio de error.
 	stopTimeout := 10 * time.Second
 	if err := c.Stop(ctx, &stopTimeout); err != nil {
 		t.Fatalf("Stop: %v", err)
 	}
+	checkHealthz(t, srv, "Mongo detenido")
 	code, body := getReadyz(t, srv.URL)
 	if code != http.StatusServiceUnavailable {
 		t.Fatalf("/readyz con Mongo detenido = %d, want 503", code)
@@ -71,6 +72,30 @@ func TestIntegrationReadyz(t *testing.T) {
 	}
 	if body.Error.RequestID == "" {
 		t.Error("error.requestId vacío")
+	}
+}
+
+func checkHealthz(t *testing.T, srv *httptest.Server, state string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/healthz", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("GET /healthz con %s: %v", state, err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK || res.Header.Get("X-Request-Id") == "" {
+		t.Fatalf("/healthz con %s: estado %d, X-Request-Id=%q", state, res.StatusCode, res.Header.Get("X-Request-Id"))
+	}
+	var body struct {
+		Status string `json:"status"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil || body.Status != "ok" {
+		t.Fatalf("/healthz con %s: status=%q, error JSON=%v", state, body.Status, err)
 	}
 }
 

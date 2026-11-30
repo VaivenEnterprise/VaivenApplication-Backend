@@ -39,6 +39,7 @@ import (
 	imgport "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/images/port"
 	incidentshttp "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/incidents/adapter/http"
 	itemshttp "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/items/adapter/http"
+	itemsdomain "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/items/domain"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/moderation"
 	notificationshttp "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/notifications/adapter/http"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/notify"
@@ -147,7 +148,7 @@ var routeClasses = map[string]string{
 	"POST /api/v1/admin/users/{id}/sanctions": classAdmin,
 }
 
-// Dobles vacíos: la interfaz embebida es nil y nunca debe llamarse.
+// Las interfaces embebidas son nil: el doble solo permite métodos explícitos.
 type (
 	stubAuth          struct{ authhttp.Service }
 	stubImages        struct{ imgport.Service }
@@ -170,6 +171,8 @@ type (
 		users.Admin
 	}
 )
+
+func (stubItems) Categories() []itemsdomain.Category { return itemsdomain.Categories() }
 
 const testSecret = "0123456789abcdef0123456789abcdef-secure-test-secret"
 
@@ -428,6 +431,25 @@ func TestAdminOperationsRejectUsers(t *testing.T) {
 	}
 	if n != 6 {
 		t.Fatalf("operaciones de administración = %d, se esperaban 6", n)
+	}
+}
+
+func TestCategoriesRequiresSessionAndDisablesSharedCaching(t *testing.T) {
+	h, jwt := securityRouter(t)
+	h = contract.Wrap(t, h, "")
+	const path = "/api/v1/categories"
+	assertError(t, do(h, http.MethodGet, path, ""), http.StatusUnauthorized, "unauthorized")
+
+	token, err := jwt.Issue("6731a2b3c4d5e6f7a8b9c0d1", "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := do(h, http.MethodGet, path, "Bearer "+token)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("categorías = %d, want 200 (cuerpo %q)", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("Cache-Control = %q, want no-store", got)
 	}
 }
 
