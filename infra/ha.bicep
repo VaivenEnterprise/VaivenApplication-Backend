@@ -68,6 +68,15 @@ param dataPorts array = [
   6479
 ]
 
+@description('Nombre del Key Vault (3 a 24 caracteres, único en Azure). Por omisión, derivado del grupo de recursos.')
+param keyVaultName string = take('${namePrefix}kv${uniqueString(resourceGroup().id)}', 24)
+
+@description('Objeto de Entra ID de quien administra los secretos (rol Secrets Officer). Vacío = se concede a mano.')
+param keyVaultAdminObjectId string = ''
+
+@description('true solo durante la importación de los .env (VM1 recibe Secrets Officer). Volver a desplegar con false.')
+param keyVaultImportWindow bool = false
+
 var tags = {
   project: 'vaiven'
   purpose: 'two-vm-staging-production'
@@ -149,6 +158,7 @@ module vm1 './modules/pilot-vm.bicep' = {
     adminUsername: adminUsername
     sshPublicKey: sshPublicKey
     securityType: securityType
+    systemAssignedIdentity: true
   }
 }
 
@@ -167,9 +177,30 @@ module vm2 './modules/pilot-vm.bicep' = {
     adminUsername: adminUsername
     sshPublicKey: sshPublicKey
     securityType: securityType
+    systemAssignedIdentity: true
   }
 }
 
+// Key Vault (spec 024, fase 2): último módulo. Solo las dos VMs leen secretos.
+module keyVault './modules/ha-keyvault.bicep' = {
+  name: '${namePrefix}-keyvault'
+  params: {
+    name: keyVaultName
+    location: location
+    tags: tags
+    subnetId: network.outputs.subnetId
+    adminIps: adminCidrSafe ? [
+      endsWith(adminSourceCidr, '/32') ? first(split(adminSourceCidr, '/')) : adminSourceCidr
+    ] : []
+    vm1PrincipalId: vm1.outputs.principalId
+    vm2PrincipalId: vm2.outputs.principalId
+    adminObjectId: keyVaultAdminObjectId
+    importWindow: keyVaultImportWindow
+  }
+}
+
+output keyVaultName string = keyVault.outputs.vaultName
+output keyVaultUri string = keyVault.outputs.vaultUri
 output apiHost string = balancer.outputs.publicIpFqdn
 output publicIpId string = balancer.outputs.publicIpId
 output vmNames object = {

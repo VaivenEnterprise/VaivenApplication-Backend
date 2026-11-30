@@ -151,6 +151,15 @@ resource vnet 'Microsoft.Network/virtualNetworks@2024-05-01' = {
           networkSecurityGroup: {
             id: nsg.id
           }
+          // Spec 024 (fase 2): el Key Vault solo acepta la subred de las VMs por esta vía.
+          serviceEndpoints: [
+            {
+              service: 'Microsoft.KeyVault'
+              locations: [
+                location
+              ]
+            }
+          ]
         }
       }
     ]
