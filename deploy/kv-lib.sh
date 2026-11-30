@@ -92,8 +92,7 @@ with open(names, "a") as out:
     for item in page.get("value", []):
         name = item["id"].rsplit("/", 1)[-1]
         if name.startswith(prefix) and item.get("attributes", {}).get("enabled", True):
-            out.write(name + "
-")
+            out.write(name + chr(10))
 nxt = page.get("nextLink") or ""
 sys.stdout.write(nxt[len(base):] if nxt.startswith(base) else "")
 PY
