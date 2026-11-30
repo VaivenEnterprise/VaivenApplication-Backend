@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: VAIVÉN API
-  version: 0.12.0
+  version: 0.13.0
   summary: API REST del backend de VAIVÉN (préstamo y renta de objetos en México).
   description: |
     Contrato de la spec 002 (arquitectura base): endpoints de infraestructura y
@@ -164,6 +164,8 @@ paths:
     $ref: './paths/auth.yaml#/register'
   /api/v1/auth/login:
     $ref: './paths/auth.yaml#/login'
+  /api/v1/auth/login/mfa:
+    $ref: './paths/auth.yaml#/loginMfa'
   /api/v1/auth/refresh:
     $ref: './paths/auth.yaml#/refresh'
   /api/v1/auth/logout:
@@ -178,6 +180,10 @@ paths:
     $ref: './paths/auth.yaml#/confirmPasswordReset'
   /api/v1/me:
     $ref: './paths/auth.yaml#/me'
+  /api/v1/me/mfa/totp:
+    $ref: './paths/auth.yaml#/mfaTotp'
+  /api/v1/me/mfa/totp/confirm:
+    $ref: './paths/auth.yaml#/mfaTotpConfirm'
   /api/v1/users/{id}:
     $ref: './paths/users.yaml#/userById'
   /api/v1/ai/listing-suggestions:
@@ -443,6 +449,11 @@ components:
           type: string
           format: date-time
           description: Fecha de confirmación del correo. Se omite hasta confirmarlo.
+        mfaEnabled:
+          type: boolean
+          description: |
+            La cuenta tiene la verificación en dos pasos (TOTP) activa (spec 019).
+            Nunca incluye el secreto ni los códigos de recuperación.
     PublicUser:
       type: object
       description: Perfil público; nunca incluye correo ni teléfono (Art. VI.4).
@@ -482,6 +493,91 @@ components:
           $ref: '#/components/schemas/User'
         tokens:
           $ref: '#/components/schemas/Tokens'
+    MfaChallenge:
+      type: object
+      description: |
+        Respuesta 200 de `POST /auth/login` cuando la contraseña es correcta y la
+        cuenta tiene la verificación en dos pasos (spec 019). No hay sesión: el
+        cliente pide el código y llama a `POST /auth/login/mfa`.
+      required: [mfaRequired, mfaToken, expiresIn]
+      properties:
+        mfaRequired:
+          type: boolean
+          const: true
+        mfaToken:
+          type: string
+          description: Token opaco de un solo uso para el segundo paso. No es un token de sesión.
+        expiresIn:
+          type: integer
+          description: Segundos de vida del `mfaToken` (300).
+    LoginMfaRequest:
+      type: object
+      required: [mfaToken, code]
+      properties:
+        mfaToken:
+          type: string
+          maxLength: 128
+        code:
+          type: string
+          maxLength: 32
+          description: |
+            Código TOTP de 6 dígitos o código de recuperación
+            (`XXXX-XXXX-XXXX-XXXX`, sin distinguir mayúsculas ni guiones).
+          writeOnly: true
+    MfaEnrollRequest:
+      type: object
+      required: [password]
+      properties:
+        password:
+          type: string
+          maxLength: 72
+          writeOnly: true
+    MfaEnrollment:
+      type: object
+      required: [otpauthUri, expiresIn]
+      properties:
+        otpauthUri:
+          type: string
+          description: |
+            URI `otpauth://totp/...` con el secreto (para el código QR). Se
+            entrega una sola vez y es información sensible: no registrarla.
+        expiresIn:
+          type: integer
+          description: Segundos para confirmar la activación (600).
+    MfaConfirmRequest:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          maxLength: 32
+          description: Código TOTP de 6 dígitos.
+          writeOnly: true
+    MfaRecoveryCodes:
+      type: object
+      required: [recoveryCodes]
+      properties:
+        recoveryCodes:
+          type: array
+          minItems: 10
+          maxItems: 10
+          items:
+            type: string
+            description: Código de un solo uso con el formato `XXXX-XXXX-XXXX-XXXX`.
+          description: Se muestran una sola vez; solo se conserva su hash.
+    MfaDisableRequest:
+      type: object
+      required: [password, code]
+      properties:
+        password:
+          type: string
+          maxLength: 72
+          writeOnly: true
+        code:
+          type: string
+          maxLength: 32
+          description: Código TOTP vigente o código de recuperación.
+          writeOnly: true
     EmailVerificationConfirmRequest:
       type: object
       required: [code]
@@ -2074,7 +2170,17 @@ components:
               message: El servicio no está disponible por ahora. Intenta de nuevo en unos minutos.
               requestId: 43d4c7dbb802d8b3711c8f4163ffc823
     Forbidden:
-      description: La persona no tiene permiso (no es la dueña o su cuenta está suspendida).
+      description: |
+        La persona no tiene permiso (no es la dueña o su cuenta está suspendida).
+
+        En las rutas `/admin/*`, con la verificación en dos pasos obligatoria para
+        la administración (`MFA_REQUIRED_FOR_ADMIN`, spec 019), una cuenta `admin`
+        cuya sesión no pasó el segundo factor recibe 403 `forbidden` con
+        `details: [{ "field": "mfa", "issue": "enrollment_required" }]` (aún no
+        tiene el factor: debe enrolarlo con `POST /me/mfa/totp`) o
+        `[{ "field": "mfa", "issue": "required" }]` (tiene el factor: debe volver a
+        iniciar sesión con `POST /auth/login/mfa`). No se agrega un código de
+        error nuevo (Art. IV.3).
       headers:
         X-Request-Id:
           $ref: '#/components/headers/X-Request-Id'
