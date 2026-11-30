@@ -30,6 +30,7 @@ awk '
 ' internal/adapter/http/docs/openapi.yaml > "$work/openapi.yaml"
 chmod 0644 "$work/openapi.yaml"
 cp .zap/api-rules.tsv "$work/api-rules.tsv"
+chmod 0644 "$work/api-rules.tsv"
 
 # Persona admin sintetica (correo y contrasena aleatorios por ejecucion).
 email="zap-admin-$(openssl rand -hex 6)@example.com"
