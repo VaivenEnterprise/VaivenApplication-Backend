@@ -151,6 +151,12 @@
 
 ## Controles DevSecOps adicionales (T050 a T053)
 
+- [ ] **T051** Verificar lecturas administrativas con ZAP en modo pasivo
+  - Archivos: `.github/workflows/zap-isolated.yml`, `scripts/zap-admin-passive.sh`.
+  - Agente: `qa-go` · Dueño: BE-B · Depende de: T006 y del comando `create-admin`.
+  - Aceptación: ZAP observa dos lecturas de administración autenticadas (incidencias y reportes) en la red efímera sin salida. La comprobación falla si ambas rutas no devuelven 200 durante el escaneo, si cambia el alcance de solo lectura o si aparece un hallazgo alto fuera de excepción. Los artefactos públicos excluyen credenciales e informes crudos de la sesión administrativa.
+  - Refs: RF-18 · `docs/seguridad/pentest-interno.md` §6.
+
 - [x] **T050** [P] Semgrep OSS en CI con reglas propias
   - Archivos: `.semgrep/vaiven.yml`, `scripts/semgrep.sh`, `.github/workflows/ci.yml`, marcas `nosemgrep` justificadas en `internal/auth/adapter/http/handler.go`, `internal/ratings/adapter/http/handler.go`, `internal/reco/domain/synth/synth.go`
   - Agente: `qa-go` / devsecops · Dueño: BE-B · Depende de: ninguna

@@ -18,8 +18,8 @@
 # Exclusión: DELETE /me, POST /auth/logout y DELETE /me/push-tokens se quitan de
 # la copia del contrato que recibe ZAP (destruyen la sesión sintética); el paso
 # de cobertura exige un mínimo de rutas protegidas alcanzadas. La
-# persona administradora (rol admin) queda para una mejora: exige sembrar el rol
-# en la base del runner.
+# sesión administrativa se verifica por separado en modo pasivo y con solo
+# dos lecturas declaradas en el contrato (spec 020, T051).
 # Puerta: scripts/zap-gate.mjs falla con cualquier alerta High sin excepción
 # vigente (.zap/exceptions.json, con vencimiento). Una prueba negativa
 # comprueba primero que la puerta bloquea un informe con una High.
@@ -31,7 +31,7 @@ on:
     - cron: '37 10 * * 3' # semanal, miércoles
   pull_request:
     branches: [develop]
-    paths: ['internal/**', 'cmd/**', 'api/**', 'Dockerfile', '.zap/**', '.github/workflows/zap-isolated.yml', 'scripts/zap-gate.mjs']
+    paths: ['internal/**', 'cmd/**', 'api/**', 'Dockerfile', '.zap/**', '.github/workflows/zap-isolated.yml', 'scripts/zap-gate.mjs', 'scripts/zap-admin-passive.sh']
 
 permissions:
   contents: read
@@ -69,7 +69,7 @@ jobs:
           docker network create --internal zapnet
           docker run -d --name mongo --network zapnet mongo:7 --replSet rs0 --bind_ip_all >/dev/null
           docker run -d --name redis --network zapnet redis:7 >/dev/null
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             docker exec mongo mongosh --quiet --eval "try { rs.status().ok } catch (e) { rs.initiate({_id:'rs0',members:[{_id:0,host:'mongo:27017'}]}).ok }" 2>/dev/null | grep -q 1 && break
             sleep 2
           done
@@ -83,7 +83,7 @@ jobs:
             -e RATE_LIMIT_GLOBAL_PER_MIN=100000 -e RATE_LIMIT_AUTH_PER_MIN=100000 -e LOGIN_ATTEMPTS_PER_ACCOUNT=100000 \
             vaiven-api:zap >/dev/null
           unset jwt
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             docker run --rm --network zapnet busybox:1.37 wget -qO- http://api:8080/readyz 2>/dev/null | grep -q ready && { echo "API lista"; exit 0; }
             sleep 2
           done
@@ -170,6 +170,8 @@ jobs:
           fi
       - name: Gate (no High without a valid exception)
         run: node scripts/zap-gate.mjs zap-work/zap-report.json .zap/exceptions.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: ZAP passive checks (synthetic admin, read-only)
+        run: bash scripts/zap-admin-passive.sh
       - name: Upload ZAP report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -179,6 +181,7 @@ jobs:
             zap-work/zap-report.json
             zap-work/zap-report.html
             zap-work/protected-2xx.txt
+            zap-work/admin-coverage.txt
           if-no-files-found: warn
           retention-days: 14
       - name: Tear down
