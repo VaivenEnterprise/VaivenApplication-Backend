@@ -9,9 +9,10 @@
 #
 # Variables:
 #   MODE            deploy | rollback
-#   ENV_NAME        staging | production. production no tiene workflow: lo lanza una
-#                   persona con scripts/deploy-production.sh desde Cloud Shell, que
-#                   antes comprueba que el commit ya está en origin/main (spec 013, T010)
+#   ENV_NAME        staging | production. production lo despliega solo
+#                   .github/workflows/deploy-production.yml (imagen firmada y verificada
+#                   por digest, entorno con revisores; spec 018, T032); a mano solo
+#                   existe el rollback de emergencia scripts/deploy-production.sh
 #   API_PORT        8443 en staging, 443 en production (se valida)
 #   AZURE_HOST      nombre DNS del certificado (vaiven-staging.westus2.cloudapp.azure.com;
 #                   en el modo dos VMs, el nombre del balanceador público)
@@ -65,6 +66,10 @@ case "$ENV_NAME:$API_PORT" in
     staging:8443 | production:443) ;;
     *) log "entorno o puerto inválido: $ENV_NAME:$API_PORT (staging:8443 o production:443)"; exit 1 ;;
 esac
+# Producción solo acepta imágenes por digest (la firma la verificó el workflow).
+if [ "$ENV_NAME" = production ] && [ "$MODE" = deploy ]; then
+    case "${PULL_IMAGE:-}" in *@sha256:[0-9a-f]*) ;; *) log "producción exige PULL_IMAGE por digest (imagen@sha256:...)"; exit 1 ;; esac
+fi
 case "$ROLE" in data|app) ;; *) log "ROLE inválido: $ROLE (data o app)"; exit 1 ;; esac
 [ -f "$REMOTE_DIR/.env" ] || { log "falta $REMOTE_DIR/.env (ver deploy/.env.example)"; exit 1; }
 

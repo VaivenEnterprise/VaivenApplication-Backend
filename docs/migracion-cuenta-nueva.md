@@ -252,7 +252,7 @@ Variables de repositorio de GitHub (*Settings → Secrets and variables → Acti
 
 Primer despliegue de staging: *Actions → Deploy staging → Run workflow* (rama `develop`). El workflow despliega **VM1 y luego VM2** (`ROLE=data` y `ROLE=app`), por Run Command, con la imagen firmada por digest; si una VM falla y vuelve a la anterior, no sigue con la otra. En VM1 `remote-deploy.sh` instala el hook de certbot y copia el certificado a `/opt/vaiven/certs` y a VM2 (por eso §8.1 va antes); en VM2 exige que el certificado ya haya llegado.
 
-Producción (no tiene workflow; Cloud Shell de la cuenta nueva): `RG=rg-vaiven-ha VMS="vaiven1-vm vaiven2-vm" AZURE_HOST=<apiHost> bash scripts/deploy-production.sh <commit-de-main>`. Usa la imagen `vaiven-api:<commit>` ya cargada en cada VM por el despliegue de staging del mismo commit.
+Producción: *Actions → Deploy production → Run workflow* (rama `main`), con imagen firmada y verificada por digest y aprobación del entorno `production` (spec 018, T032). Antes, una sola vez y a mano: entorno `production` con revisores, credencial federada `repo:VaivenEnterprise/VaivenApplication-Backend:environment:production` (y la variante con IDs inmutables `repo:VaivenEnterprise@342270598/VaivenApplication-Backend@1441499907:environment:production`) con el rol `Vaiven VM Run Command` en las dos VMs, y las variables **del entorno** `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP`, `AZURE_VM_NAMES`, `AZURE_HOST`. Comandos y detalle: `docs/despliegue.md` §6. `scripts/deploy-production.sh --rollback` queda solo como reversión de emergencia desde Cloud Shell.
 
 ## 10. Cambiar la URL
 
