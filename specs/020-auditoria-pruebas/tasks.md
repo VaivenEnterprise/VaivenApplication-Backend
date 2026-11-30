@@ -102,10 +102,11 @@
   - Aceptación: 429 con `Retry-After` y sobre estándar, por IP y por identidad, en `POST /auth/email-verification/request`, `/auth/email-verification/confirm` y `/auth/password-reset/confirm`; 429 en `GET /recommendations` y `DELETE /recommendations/history` (límite de lecturas compartido, por persona); las cotas de `TestEveryOperationIsClassified` (≥ 73 operaciones) y `TestProtectedOperationsRequireSession` (≥ 64 protegidas) coinciden con el contrato actual, de modo que una operación que desaparece falla
   - **Hecho (2026-11-28):** pruebas unitarias sin contenedores; verificadas en verde con `-race`.
 
-- [ ] **T019** Cerrar los huecos de cobertura directa de liveness, readiness y categorías
+- [x] **T019** Cerrar los huecos de cobertura directa de liveness, readiness y categorías
   - Archivos: `internal/adapter/http/readyz_integration_test.go`, `internal/adapter/http/router_test.go`, `cmd/api/routes_security_test.go`.
   - Agente: `qa-go` · Dueño: BE-B · Depende de: T003, T018 y pruebas de infraestructura de la spec 002.
   - Aceptación: `/healthz` devuelve 200 por HTTP antes y después de detener MongoDB en el entorno aislado de integración, con respuesta válida según OpenAPI. `/readyz` oculta la causa del fallo, conserva el identificador de petición y aplica las cabeceras de seguridad. `/api/v1/categories` rechaza la solicitud anónima y acepta una sesión de usuario válida sin permitir almacenar la respuesta autenticada en cachés compartidas.
+  - Verificación: integrada en el [PR #160](https://github.com/VaivenEnterprise/VaivenApplication-Backend/pull/160). Pasaron la suite unitaria local, la integración con MongoDB 7 real y [CI obligatoria](https://github.com/VaivenEnterprise/VaivenApplication-Backend/actions/runs/46369430405), junto con el [ZAP aislado](https://github.com/VaivenEnterprise/VaivenApplication-Backend/actions/runs/46369430347).
   - Refs: 020 RF-14 · 002 RF-04 y RF-05 · 018 RF-01 · Art. VI, VII y IX.
 
 ## Fase 3 — cierre de C-10 (tareas humanas)
