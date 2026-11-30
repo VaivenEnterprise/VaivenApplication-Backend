@@ -53,6 +53,7 @@ func schema() bson.M {
 				audit.SanctionApply, audit.SanctionLift, audit.IncidentClose,
 				audit.PaymentReport, audit.PaymentConfirm, audit.AccountChangeEmail,
 				audit.AccountChangePassword, audit.AccountChangeMFA, audit.AccountDelete,
+				audit.AdminLogin, audit.RefreshReuse,
 			}},
 		},
 	}

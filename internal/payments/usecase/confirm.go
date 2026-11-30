@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 
+	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/audit"
 	bookings "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/bookings/domain"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/payments/domain"
 )
@@ -21,7 +22,7 @@ func (s *Service) Confirm(ctx context.Context, v Viewer, bookingID string, stage
 	if err != nil {
 		return err
 	}
-	if err := s.apply(ctx, v, b.ID, c, func(fresh bookings.Booking) error {
+	if err := s.apply(ctx, v, audit.PaymentConfirm, b.ID, c, func(fresh bookings.Booking) error {
 		_, err := domain.PlanConfirm(fresh, v.ID, stage, c.At)
 		return err
 	}); err != nil {

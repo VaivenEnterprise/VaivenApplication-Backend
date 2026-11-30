@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/audit"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/domain"
 )
 
@@ -46,6 +47,16 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (AuthResult, error) 
 		return AuthResult{}, domain.ErrInvalidCredentials
 	}
 
+	if found.Role == domain.RoleAdmin {
+		// Inicio de sesión de un administrador (spec 020, RF-03): se registra antes
+		// de emitir la sesión y, si no se puede registrar, no se emite (503). Solo
+		// se audita el éxito: registrar los fallos de cuentas admin revelaría por
+		// tiempo de respuesta qué correos son de administradores; los fallos ya
+		// salen como auth.login_failed (spec 018, C-02).
+		if err := s.d.Audit.Record(ctx, found.ID, audit.AdminLogin, found.ID, audit.Success); err != nil {
+			return AuthResult{}, err
+		}
+	}
 	tokens, err := s.issueSession(ctx, *found, "")
 	if err != nil {
 		return AuthResult{}, err

@@ -2,9 +2,11 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/audit"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/domain"
 )
 
@@ -70,6 +72,10 @@ func (s *Service) DeleteAccount(ctx context.Context, userID, password string) er
 	if err != nil {
 		if domain.Is(err, domain.ErrActiveBookings) {
 			return err
+		}
+		if errors.Is(err, audit.ErrWrite) {
+			// Fallo cerrado (spec 020, RF-05): sin registro de auditoría no hay baja.
+			return s.d.Audit.Closed(ctx, audit.AccountDelete, err)
 		}
 		return fmt.Errorf("auth: baja: %w", err)
 	}
@@ -141,6 +147,11 @@ func (s *Service) eraseInTx(tx context.Context, account domain.User, now time.Ti
 		if err := s.d.Jobs.Enqueue(tx, jobs, now); err != nil {
 			return fmt.Errorf("bandeja de salida: %w", err)
 		}
+	}
+	// La entrada lleva solo el id seudónimo (nunca el correo): sobrevive a la baja
+	// sin datos personales y sin romper la cadena (spec 020, RF-04).
+	if err := s.d.Audit.InTx(tx, userID, audit.AccountDelete, userID, audit.Success); err != nil {
+		return fmt.Errorf("auditoría: %w", err)
 	}
 	if err := s.d.Users.Deactivate(tx, userID, domain.AnonymizedEmail(userID), now); err != nil {
 		return fmt.Errorf("cuenta: %w", err)
