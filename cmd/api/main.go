@@ -925,7 +925,7 @@ func newAIProvider(p config.Provider, opts aiopenai.Config) (aiGenerator, error)
 }
 
 // compressConfig devuelve la configuración de gzip si está activada
-// (HTTP_COMPRESSION_ENABLED; spec 018, C-08, propuesta).
+// (HTTP_COMPRESSION_ENABLED, true por omisión; spec 018, C-08).
 func compressConfig(enabled bool) *middleware.CompressConfig {
 	if !enabled {
 		return nil
