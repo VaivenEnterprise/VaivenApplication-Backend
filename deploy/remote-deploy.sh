@@ -113,13 +113,16 @@ ensure_app_network() {
 compose_up() {
     if [ "$ROLE" = app ]; then ensure_app_network; fi
     prepare_secrets || return 1
+    # Capa opcional de logs hacia Log Analytics (spec 024, fase 3): solo si existe.
+    local files=(-f docker-compose.yml)
+    if [ -f "$REMOTE_DIR/docker-compose.logging.yml" ]; then files+=(-f docker-compose.logging.yml); fi
     if [ "$SECRETS_SOURCE" = keyvault ]; then
         # --env-file cubre la interpolación (VAIVEN_NETWORK, etc.) y VAIVEN_ENV_FILE el env_file del servicio.
         (cd "$REMOTE_DIR" && VAIVEN_ENV="$ENV_NAME" API_IMAGE_TAG="$1" API_PORT="$API_PORT" VAIVEN_ENV_FILE="$ENV_FILE" \
-            docker compose --env-file "$ENV_FILE" up -d --remove-orphans api)
+            docker compose "${files[@]}" --env-file "$ENV_FILE" up -d --remove-orphans api)
     else
         (cd "$REMOTE_DIR" && VAIVEN_ENV="$ENV_NAME" API_IMAGE_TAG="$1" API_PORT="$API_PORT" \
-            docker compose up -d --remove-orphans api)
+            docker compose "${files[@]}" up -d --remove-orphans api)
     fi
 }
 

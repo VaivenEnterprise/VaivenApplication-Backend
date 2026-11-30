@@ -13,8 +13,12 @@ import (
 	"strings"
 )
 
-// envProduction es el valor de APP_ENV que activa la salida en JSON.
-const envProduction = "production"
+// Entornos desplegados: salen en JSON (una línea por evento) para poder
+// recolectarlos y consultarlos (spec 024, fase 3). El resto, en texto.
+const (
+	envProduction = "production"
+	envStaging    = "staging"
+)
 
 // New devuelve un logger que escribe en la salida estándar.
 // level acepta debug, info, warn o error (sin distinguir mayúsculas).
@@ -30,7 +34,7 @@ func newWithWriter(w io.Writer, level, env string) (*slog.Logger, error) {
 
 	opts := &slog.HandlerOptions{Level: lvl}
 	var h slog.Handler
-	if env == envProduction {
+	if env == envProduction || env == envStaging {
 		h = slog.NewJSONHandler(w, opts)
 	} else {
 		h = slog.NewTextHandler(w, opts)
