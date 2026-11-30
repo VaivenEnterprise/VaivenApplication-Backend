@@ -100,7 +100,7 @@ func TestIntegrationAppendOnlyChain(t *testing.T) {
 		return
 	}
 	entries := first.Collection(Collection)
-	verifyTestChain(t, ctx, entries, 2*perWriter)
+	verifyTestChain(ctx, t, entries, 2*perWriter)
 
 	_, err = entries.UpdateOne(ctx, bson.M{"seq": 1}, bson.M{"$set": bson.M{"requestId": "modified"}})
 	requireCode(t, err, 13)
@@ -120,7 +120,7 @@ func connectTest(t *testing.T, opts *options.ClientOptions) *drv.Client {
 	return client
 }
 
-func verifyTestChain(t *testing.T, ctx context.Context, entries *drv.Collection, total int) {
+func verifyTestChain(ctx context.Context, t *testing.T, entries *drv.Collection, total int) {
 	t.Helper()
 	cur, err := entries.Find(ctx, bson.D{}, options.Find().SetSort(bson.D{{Key: "seq", Value: 1}}))
 	if err != nil {
