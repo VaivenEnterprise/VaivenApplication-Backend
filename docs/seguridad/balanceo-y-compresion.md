@@ -13,7 +13,7 @@
 |---|---|---|
 | Balanceador local con dos réplicas | **IMPLEMENTADO LOCALMENTE** y demostrado | §2 |
 | Azure Standard Load Balancer | **BLOQUEADO POR APROBACIÓN Y PRESUPUESTO.** Diseño en Bicep, sin desplegar ni compilar con `az` | §3, `infra/pilot.bicep` y `infra/modules/load-balancer.bicep` (versión de Codex, validada por `.github/workflows/iac.yml`) |
-| Compresión gzip | **IMPLEMENTADO LOCALMENTE** y validado en las 69 operaciones. Apagada por omisión (`HTTP_COMPRESSION_ENABLED`) | §4 |
+| Compresión gzip | **IMPLEMENTADO LOCALMENTE** y validado en las 69 operaciones. **Encendida por omisión** en todos los entornos (`HTTP_COMPRESSION_ENABLED=false` la apaga) | §4 |
 | Revocación de JWT con Redis | **Almacén implementado y probado; integración BLOQUEADA** (necesita el visto bueno de BE-A en `internal/auth`) | §5 |
 | Evento `ratelimit.blocked` (C-02, parte) | **IMPLEMENTADO LOCALMENTE** | §6 |
 | Proxy de confianza para el límite por IP | **IMPLEMENTADO LOCALMENTE** (vacío por omisión: sin cambios hoy) | §2, §6 |
@@ -127,7 +127,9 @@ az deployment group what-if -g <rg> -f infra/pilot.bicep -p infra/params/pilot.b
 - writers en `sync.Pool`, nivel 5.
 
 **Exclusiones por seguridad** (BREACH: un secreto y texto que controla otro en la misma respuesta comprimida):
-- `/api/v1/auth/*` (tokens);
+- `/api/v1/auth` y `/api/v1/auth/*` (tokens, verificación de correo, restablecimiento de contraseña y MFA bajo `/auth`);
+- `/api/v1/me/mfa` y `/api/v1/me/mfa/*` (secretos y códigos de MFA);
+- toda respuesta con `Set-Cookie` o `Authorization`, sea cual sea la ruta;
 - `/api/v1/me` (datos de la cuenta);
 - `/api/v1/uploads/signature` (firma);
 - `/delivery/qr` y `/return/qr` (token del QR);
@@ -249,7 +251,7 @@ Las pruebas de dos réplicas de la §2 (sesión, refresh y reutilización) ya pa
 
 | Cambio | Cómo revertir |
 |---|---|
-| Compresión | `HTTP_COMPRESSION_ENABLED=false` (ya es el valor por omisión); no hace falta redesplegar código |
+| Compresión | `HTTP_COMPRESSION_ENABLED=false` y reiniciar la API; no hace falta redesplegar código |
 | Proxy de confianza | `TRUSTED_PROXIES` vacío (por omisión) |
 | Almacén de revocación | Nadie lo usa: no hay nada que revertir |
 | Prototipo local | `podman compose -f deploy/lb-local/compose.yml -p vaiven-lb down` |
@@ -271,3 +273,7 @@ Las pruebas de dos réplicas de la §2 (sesión, refresh y reutilización) ya pa
 - balanceo local real con conmutación por falla;
 - límite de tasa correcto detrás de un proxy;
 - un almacén de revocación inmediata listo para que BE-A lo conecte.
+
+### Justificación de la mitigación BREACH (T060)
+
+BREACH y CRIME explotan que, bajo TLS, el tamaño de una respuesta comprimida que mezcla un secreto con texto que controla el atacante revela el secreto. Por eso la compresión está encendida por omisión pero **excluye de forma explícita** (lista de rutas en `DefaultCompressConfig`, no una heurística) toda ruta que emite secretos de sesión o de un solo uso: `/api/v1/auth` y `/api/v1/auth/*`, `/api/v1/me`, `/api/v1/me/mfa` y `/api/v1/me/mfa/*`, la firma de subida y los QR. Como segunda barrera, una respuesta con `Set-Cookie` o `Authorization` nunca se comprime. La API usa tokens `Bearer` en cabecera, sin cookies de sesión ni tokens CSRF en el cuerpo. Respuesta a la pregunta 33 del cuestionario: «Payload compression: sí (gzip, excluye autenticación)».
