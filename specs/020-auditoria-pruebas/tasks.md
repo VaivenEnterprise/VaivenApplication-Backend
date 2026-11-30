@@ -65,10 +65,11 @@
 
 > Condición de desbloqueo: la spec 021 fusionada en `develop`, para partir de sus repositorios y esquemas. No empezar antes.
 
-- [ ] **T008** Dominio y puerto de auditoría con cadena de hash
+- [x] **T008** Dominio y puerto de auditoría con cadena de hash
   - Archivos: `internal/audit/` (`entry.go`, `chain.go`, `recorder.go` y pruebas)
   - Agente: `dev-go` · Dueño: BE-B · Depende de: spec 021 fusionada
   - Aceptación: RF-02, RF-04, RNF-03, RNF-05; catálogo cerrado de acciones (RF-03); campos sin datos personales ni secretos; hash SHA-256 y génesis conocidos; cobertura ≥ 80 %
+  - Verificado localmente: SHA-256 contrastado con un vector independiente, UTC en milisegundos, entradas inválidas rechazadas, 100 % de cobertura del paquete, `go vet`, lint del paquete y suite unitaria en verde. La persistencia y su activación corresponden a tareas posteriores.
   - Refs: RF-02 a RF-04
 
 - [ ] **T009** Repositorio MongoDB de `audit_log` (solo insertar) y permisos
