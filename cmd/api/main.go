@@ -370,7 +370,10 @@ func run() error {
 	}
 	// Calificaciones, incidencias y sanciones (spec 010). Las rutas de
 	// administración exigen el rol admin además de la sesión (CA-05).
-	requireAdmin := authhttp.RequireRole(authdomain.RoleAdmin, userRepo.ByID, log) // rol también contra la base (AUD-017)
+	// Rol también contra la base (AUD-017) y, con MFA_REQUIRED_FOR_ADMIN, sesión
+	// con segundo factor (amr «otp», spec 019).
+	requireAdmin := authhttp.RequireRole(authdomain.RoleAdmin, userRepo.ByID, log,
+		authhttp.WithMFARequired(cfg.Auth.MFARequiredForAdmin))
 	ratingsSvc, err := ratingsusecase.NewService(ratingsusecase.Deps{
 		Repo: ratingsRepo, Bookings: bookingRepo, Users: userRepo, Notifier: notifier, Log: log,
 	})
@@ -604,24 +607,41 @@ func newAuthModule(cfg config.Config, log *slog.Logger, users *authmongo.UserRep
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("no se pudo preparar argon2id: %w", err)
 	}
+	// Segundo factor TOTP (spec 019): sin MFA_ENCRYPTION_KEY (solo development y
+	// test) las rutas /me/mfa responden 503 y el login sigue como siempre.
+	var mfaStore authusecase.MFAStore
+	var mfaCipher authusecase.SecretCipher
+	if cfg.Auth.MFAEnabled() {
+		c, err := security.NewMFACipher(cfg.Auth.MFAEncryptionKey.Reveal(), cfg.Auth.MFAEncryptionKeyPrevious.Reveal())
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("no se pudo configurar el cifrado de MFA: %w", err)
+		}
+		mfaStore, mfaCipher = users, c
+	}
 	svc, err := authusecase.NewService(authusecase.Deps{
-		Users:        users,
-		Refresh:      refresh,
-		Hasher:       hasher,
-		Access:       jwt,
-		NewRefresh:   security.NewRefreshToken,
-		HashRefresh:  security.HashToken,
-		RefreshTTL:   cfg.Auth.RefreshTTL,
-		Bookings:     bookings,
-		Revocations:  revocations,
-		Events:       authhttp.SlogEvents{Log: log},
-		Tx:           deletion.Tx,
-		Erasers:      deletion.Erasers,
-		Jobs:         deletion.Jobs,
-		Pending:      deletion.Pending,
-		Images:       deletion.Images,
-		Notices:      deletion.Notices,
-		EmailErasure: authusecase.NewEmailErasure(emailRepo, cfg.SMTP.ChallengeSecret.Reveal()),
+		MFA:                   mfaStore,
+		Cipher:                mfaCipher,
+		AdminMFARequired:      cfg.Auth.MFARequiredForAdmin,
+		Limiter:               limiter,
+		LimiterFallback:       redis.NewMemoryLimiter(),
+		MFAAttemptsPerAccount: cfg.Auth.MFAAttemptsPerAccount,
+		Users:                 users,
+		Refresh:               refresh,
+		Hasher:                hasher,
+		Access:                jwt,
+		NewRefresh:            security.NewRefreshToken,
+		HashRefresh:           security.HashToken,
+		RefreshTTL:            cfg.Auth.RefreshTTL,
+		Bookings:              bookings,
+		Revocations:           revocations,
+		Events:                authhttp.SlogEvents{Log: log},
+		Tx:                    deletion.Tx,
+		Erasers:               deletion.Erasers,
+		Jobs:                  deletion.Jobs,
+		Pending:               deletion.Pending,
+		Images:                deletion.Images,
+		Notices:               deletion.Notices,
+		EmailErasure:          authusecase.NewEmailErasure(emailRepo, cfg.SMTP.ChallengeSecret.Reveal()),
 	})
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("no se pudo crear el servicio de auth: %w", err)

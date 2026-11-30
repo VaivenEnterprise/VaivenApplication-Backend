@@ -2,7 +2,7 @@
 
 - **Dueño sugerido:** BE-A (auth, spec 003) · **Con:** BE-B (eventos, alertas y pruebas de carga) y móvil MO-A / MO-B (pantallas y flujos) · **Prioridad:** P1
 - **Depende de:** 002, 003, 011 (puerto `notify.Notifier`), 017 y 018 (formato de eventos, emisor/audiencia y revocación) · **Ventana:** por decidir, después de la 018
-- **Constitución:** v2.0.0 · **Estado:** **Borrador** (2026-11-21). No se implementa nada hasta su aprobación (Art. I).
+- **Constitución:** v2.0.0 · **Estado:** **Aprobada para la Fase 1** (2026-11-29, por la persona dueña, para cerrar la alta H2: administradores sin MFA). El resto (*step-up*, sesiones por dispositivo, bloqueo progresivo, contraseñas filtradas) sigue en **Borrador** y no se implementa hasta su aprobación (Art. I).
 - **Fuente:** `docs/seguridad/plan-nivel-bancario.md`, §3.1 (identidad y acceso) y §3.2 (tokens).
 
 ## 1. Objetivo y por qué
@@ -162,3 +162,27 @@ Se publicarán en la **primera tarea** del `tasks.md` (Art. IV.6); aquí solo se
 - [NEEDS CLARIFICATION: número de códigos de recuperación, umbrales y tiempos del bloqueo progresivo, y qué se considera «dispositivo nuevo» (sin datos personales).]
 - [NEEDS CLARIFICATION: BE-A confirma si el cambio de correo existe como ruta hoy o es un requisito futuro; si no existe, RF-09 lo cubre solo cuando se cree.]
 - [NEEDS CLARIFICATION: MO-A / MO-B confirman ventana para el flujo móvil antes de encender las banderas en producción.]
+
+## 10. Fase 1 — MFA TOTP para administración (aprobada el 2026-11-29)
+
+Alcance aprobado: **solo el backend de H-01 y H-02 y los eventos de RF-20 que les tocan**; compatible con la app móvil actual (H-08). Plan en `plan.md`; tareas en `tasks.md`.
+
+**Entra en la Fase 1:** RF-01 a RF-05, RF-07 y RF-08 (en lo que toca al segundo factor), RF-06 con la salvedad de abajo, la parte de RF-20 que corresponde (`mfa.enrolled`, `mfa.disabled`, `mfa.failed`, `mfa.recovery_used`, y el rechazo de ruta de administración sin factor) y RF-21 con **una sola bandera**: `MFA_REQUIRED_FOR_ADMIN`. RF-22 se mantiene: quien no tiene MFA inicia sesión como hoy.
+
+**No entra (queda en Borrador):** *step-up* (RF-09 a RF-12), sesiones por dispositivo (RF-13 a RF-16), bloqueo progresivo y contraseñas filtradas (RF-17 a RF-19), regenerar códigos de recuperación (RF-04, parte final) y la desactivación asistida de una cuenta admin.
+
+**Decisiones de la Fase 1 que precisan o ajustan lo escrito arriba:**
+
+| # | Decisión | Motivo |
+|---|---|---|
+| D-1 | Un admin sin factor (o con sesión sin `otp`) recibe **403 `forbidden`** con `details: [{ field: "mfa", issue: "enrollment_required" \| "required" }]` en `/admin/*`, no 401 (RF-06) ni un código nuevo `mfa_required`. | Art. IV.3 limita los códigos de error; es el mismo patrón que el §9 aprobó para *step-up*. 403 y no 401 para que el móvil no lo confunda con sesión vencida (cerraría la sesión). El admin puede iniciar sesión y enrolarse: las rutas `/me/mfa/*` no exigen el factor. |
+| D-2 | El claim `amr` del JWT es `["pwd"]` o `["pwd","otp"]`; la familia de refresh recuerda el segundo factor (`refresh_tokens.mfa`) y el refresh conserva `otp`. `RequireRole(admin)` lo exige con `MFA_REQUIRED_FOR_ADMIN=true`. | Un token anterior a la 019 no trae `amr` y cuenta como solo `pwd`: los admins deben iniciar sesión de nuevo. |
+| D-3 | El *login* con factor activo responde **200** con `{ mfaRequired: true, mfaToken, expiresIn }` y sin sesión ni usuario; el segundo paso es `POST /auth/login/mfa`. El `mfaToken` vale 5 min, es de un solo uso, se agota con 5 códigos erróneos y se guarda solo su hash en `users.mfa.challenges` (últimos 3). | Estado de negocio en MongoDB (Art. XIV.2), sin colección nueva. |
+| D-4 | El enrolamiento exige **la contraseña** (`POST /me/mfa/totp`). | Una sesión robada no debe poder poner un factor ajeno y dejar fuera a la persona. |
+| D-5 | **10 códigos de recuperación** de 16 caracteres base32 (80 bits), guardados como **SHA-256**, no argon2id. | Con 80 bits de entropía un hash rápido es suficiente (no hay diccionario que atacar) y argon2id obligaría a 10 verificaciones caras por intento y gastaría el turno de contraseñas. Desvío de RNF-04, registrado en el plan. |
+| D-6 | Una cuenta `admin` **no puede desactivar** el factor mientras `MFA_REQUIRED_FOR_ADMIN=true` (RF-07). Si pierde teléfono y códigos, otra persona administradora o la persona operadora la restablece (`docs/seguridad/mfa-administracion.md`). | Evita que una sesión robada de admin apague el control. |
+| D-7 | Límites: 10 intentos de código por cuenta cada 15 min (`MFA_ATTEMPTS_PER_ACCOUNT`, Redis con respaldo local) y, por IP, el límite de auth en `login/mfa` con su propio contador. 429 `rate_limited` con `Retry-After: 900`. | RF-08 sin el bloqueo progresivo completo (fuera de la Fase 1). |
+| D-8 | La llave `MFA_ENCRYPTION_KEY` (≥ 32 bytes, distinta de la del JWT) es obligatoria en staging y producción y cuando `MFA_REQUIRED_FOR_ADMIN=true`; `MFA_ENCRYPTION_KEY_PREVIOUS` permite rotar sin dejar fuera a nadie. | RF-02. |
+| D-9 | `MFA_REQUIRED_FOR_ADMIN` es `true` por omisión en staging y production y `false` en development y test. | Pedido por la persona dueña para cerrar H2; el plan de arranque (enrolar antes de activar) está en `docs/seguridad/mfa-administracion.md`. |
+
+**Preguntas resueltas con esta fase:** número de códigos de recuperación (10). Siguen abiertas las demás preguntas del §9 (umbrales del bloqueo progresivo, «dispositivo nuevo», ventana móvil), que no bloquean la Fase 1.

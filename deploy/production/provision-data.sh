@@ -67,7 +67,7 @@ if [ -e "$D/.env" ]; then
     log "EXISTE $D/.env (no se toca)"
 else
     T=$(mktemp)
-    grep -vE '^(APP_ENV|VAIVEN_NETWORK|MONGO_URI|MONGO_DB|REDIS_URL|JWT_ACCESS_SECRET|CLOUDINARY_BASE_FOLDER|DOCS_ENABLED)=' \
+    grep -vE '^(APP_ENV|VAIVEN_NETWORK|MONGO_URI|MONGO_DB|REDIS_URL|JWT_ACCESS_SECRET|MFA_ENCRYPTION_KEY|MFA_ENCRYPTION_KEY_PREVIOUS|CLOUDINARY_BASE_FOLDER|DOCS_ENABLED)=' \
         /opt/vaiven/staging/.env >"$T"
     {
         echo "VAIVEN_NETWORK=vaiven-production-net"
@@ -75,6 +75,8 @@ else
         echo "MONGO_DB=vaiven_prod"
         printf 'REDIS_URL=redis://:%s@redis:6379/0\n' "$REDIS_PASSWORD"
         printf 'JWT_ACCESS_SECRET=%s\n' "$(openssl rand -hex 32)"
+        # Llave propia de producción para cifrar los secretos TOTP (spec 019).
+        printf 'MFA_ENCRYPTION_KEY=%s\n' "$(openssl rand -hex 32)"
         echo "CLOUDINARY_BASE_FOLDER=vaiven/production"
         echo "DOCS_ENABLED=false"
     } >>"$T"
@@ -83,7 +85,7 @@ else
     log "CREADO $D/.env (600, deploy)"
 fi
 log "variables copiadas de staging sin cambio (solo nombres):"
-grep -vE '^(#|$|APP_ENV=|VAIVEN_NETWORK=|MONGO_URI=|MONGO_DB=|REDIS_URL=|JWT_ACCESS_SECRET=|CLOUDINARY_BASE_FOLDER=|DOCS_ENABLED=)' \
+grep -vE '^(#|$|APP_ENV=|VAIVEN_NETWORK=|MONGO_URI=|MONGO_DB=|REDIS_URL=|JWT_ACCESS_SECRET=|MFA_ENCRYPTION_KEY=|MFA_ENCRYPTION_KEY_PREVIOUS=|CLOUDINARY_BASE_FOLDER=|DOCS_ENABLED=)' \
     "$D/.env" | cut -d= -f1 | tr '\n' ' '; echo
 
 # 5. Estado y memoria.

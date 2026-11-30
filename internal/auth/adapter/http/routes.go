@@ -40,6 +40,7 @@ type Module struct {
 	email        emailHandlers
 	authenticate func(http.Handler) http.Handler
 	limit        func(http.Handler) http.Handler
+	mfaLimit     func(http.Handler) http.Handler
 }
 
 // NewModule crea el módulo. Falla si falta una dependencia obligatoria.
@@ -56,6 +57,10 @@ func NewModule(d ModuleDeps) (*Module, error) {
 		authenticate: authenticateWithGeneration(d.Tokens, d.Revocations, d.CredentialGeneration, d.Log),
 		limit: middleware.RateLimit(d.Limiter, d.LimiterFallback, middleware.RateLimitConfig{
 			Limit: d.LimitPerMinute, Window: time.Minute, KeyPrefix: "auth:",
+		}, d.Log),
+		// Segundo paso del login: límite por IP aparte del de login (spec 019).
+		mfaLimit: middleware.RateLimit(d.Limiter, d.LimiterFallback, middleware.RateLimitConfig{
+			Limit: d.LimitPerMinute, Window: time.Minute, KeyPrefix: "auth-mfa:",
 		}, d.Log),
 	}, nil
 }
@@ -75,6 +80,7 @@ func (m *Module) Register(r chi.Router) {
 		r.Post("/auth/login", m.h.login)
 		r.Post("/auth/refresh", m.h.refresh)
 	})
+	r.With(m.mfaLimit).Post("/auth/login/mfa", m.h.loginMFA)
 	r.Post("/auth/logout", m.h.logout)
 	m.email.register(r, m.authenticate)
 
@@ -83,6 +89,11 @@ func (m *Module) Register(r chi.Router) {
 		r.Get("/me", m.h.getMe)
 		r.Patch("/me", m.h.updateMe)
 		r.Delete("/me", m.h.deleteMe)
+		// Segundo factor TOTP (spec 019). Sin RequireRole: un admin sin el
+		// factor debe poder enrolarlo.
+		r.Post("/me/mfa/totp", m.h.enrollMFA)
+		r.Post("/me/mfa/totp/confirm", m.h.confirmMFA)
+		r.Delete("/me/mfa/totp", m.h.disableMFA)
 		r.Get("/users/{id}", m.h.getUser)
 	})
 }
