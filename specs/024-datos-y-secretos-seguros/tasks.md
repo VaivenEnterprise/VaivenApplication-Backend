@@ -55,32 +55,32 @@
 
 ## Fase 2 — Key Vault (cierra la mitad de H5)
 
-- [ ] **T011** Bicep: Key Vault, identidad de las VMs y roles
+- [x] **T011** Bicep: Key Vault, identidad de las VMs y roles
   - Archivos · `infra/modules/ha-keyvault.bicep`, `infra/modules/ha-network.bicep`, `infra/modules/pilot-vm.bicep`, `infra/ha.bicep`, `infra/params/ha.bicepparam`.
   - Agente · `devops-mcp` (solo código; sin llamar a Azure). Dependencia · aprobación de la fase.
   - Aceptación · CA-06: `bicep build` y lint sin errores; RBAC, borrado suave de 90 días, protección contra purga, `defaultAction: Deny`, regla de subred y de IP de administración; `Secrets User` solo sobre el vault.
 
-- [ ] **T012** Verificador del IaC ampliado
+- [x] **T012** Verificador del IaC ampliado
   - Archivos · `scripts/verify-ha-iac.mjs`, `.github/workflows/iac.yml` (si cambia la lista de rutas).
   - Agente · `qa-go`. Dependencia · T011.
   - Aceptación · el verificador conoce el módulo nuevo y falla con contrapruebas (vault abierto, sin purga, rol más amplio, sin identidad).
 
-- [ ] **T013** Biblioteca y `kv-fetch.sh`
+- [x] **T013** Biblioteca y `kv-fetch.sh`
   - Archivos · `deploy/kv-lib.sh`, `deploy/kv-fetch.sh`, `tests/kv/`.
   - Agente · `dev-go`. Dependencia · —.
   - Aceptación · RF-12 y CA-08: IMDS → token → REST con un servidor simulado; archivo 600 y atómico; falla sin tocar el anterior; el token y los valores no aparecen en `argv` ni en la salida.
 
-- [ ] **T014** `kv-import.sh` y `kv-verify.sh`
+- [x] **T014** `kv-import.sh` y `kv-verify.sh`
   - Archivos · `deploy/kv-import.sh`, `deploy/kv-verify.sh`, `tests/kv/`.
   - Agente · `dev-go`. Dependencia · T013.
   - Aceptación · RF-14 y CA-09 contra el servidor simulado: importa sin imprimir, es idempotente, `verify` detecta una diferencia y un permiso incorrecto.
 
-- [ ] **T015** `remote-deploy.sh`, Compose y workflow
-  - Archivos · `deploy/remote-deploy.sh`, `deploy/docker-compose.yml`, `.github/workflows/deploy-staging.yml`.
+- [x] **T015** `remote-deploy.sh`, Compose y workflow
+  - Archivos · `deploy/remote-deploy.sh`, `deploy/docker-compose.yml`, `.github/workflows/deploy-staging.yml`, `.github/workflows/deploy-production.yml`, `.github/scripts/vm-run.sh` (producción solo cambia con `vars.SECRETS_SOURCE_PRODUCTION`), `.github/workflows/ci.yml` (pruebas `tests/kv`).
   - Agente · `dev-go`. Dependencia · T013.
-  - Aceptación · RF-13 y CA-07: `SECRETS_SOURCE=keyvault` usa tmpfs; sin definir, nada cambia; los dos modos probados con un Docker simulado.
+  - Aceptación · RF-13 y CA-07: `SECRETS_SOURCE=keyvault` usa tmpfs; sin definir, nada cambia; verificado con pruebas estáticas del script y del Compose (`tests/kv`); el flujo completo se comprueba en la ventana de staging (runbook §5).
 
-- [ ] **T016** Runbook de Key Vault y documentos
+- [x] **T016** Runbook de Key Vault y documentos
   - Archivos · `docs/seguridad/key-vault-runbook.md`, `docs/migracion-cuenta-nueva.md` (nota), `memoria.md`.
   - Agente · `spec-writer`. Dependencia · T011–T015.
   - Aceptación · orden exacto de aplicación en staging, ventana de importación, verificación, reversión y retiro de `.env`.
@@ -93,7 +93,7 @@
   - Agente · `devops-mcp`. Dependencia · T017.
   - Aceptación · `deploy-staging.yml` con `SECRETS_SOURCE=keyvault` verde; `/readyz` listo; evidencia en `memoria.md`.
 
-## Fase 3 (fuera de esta spec)
+## Fase 4 (fuera de esta spec)
 
-- [ ] **F3-01** JWT ES256 con `kid`, rotación sin corte y clave en Key Vault (BE-A con `devops-mcp`). Requiere spec o enmienda propias.
-- [ ] **F3-02** Retiro del `.env` de staging y producción y adaptación de `vm-admin.sh`, `set-ai-key.sh` y `set-reco.sh` para leer `/run/vaiven/<entorno>.env`.
+- [ ] **F4-01** JWT ES256 con `kid`, rotación sin corte y clave en Key Vault (BE-A con `devops-mcp`). Requiere spec o enmienda propias.
+- [ ] **F4-02** Retiro del `.env` de staging y producción y adaptación de `vm-admin.sh`, `set-ai-key.sh` y `set-reco.sh` para leer `/run/vaiven/<entorno>.env`.

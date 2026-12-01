@@ -29,6 +29,12 @@
 #                   y la sesión vive en un DOCKER_CONFIG temporal que se borra
 #   COMPOSE_B64     (deploy, opcional) deploy/docker-compose.yml en base64
 #   HOOK_B64        (deploy, opcional) deploy/certbot-deploy-hook.sh en base64
+#   SECRETS_SOURCE  env (por omisión) | keyvault. Con keyvault (spec 024, fase 2) el env de
+#                   la API se genera en tmpfs (/run/vaiven/<entorno>.env, 600) con
+#                   deploy/kv-fetch.sh y la identidad administrada de la VM, y no se lee
+#                   $REMOTE_DIR/.env. Falla cerrado: sin Key Vault no se toca la API en marcha
+#   KV_B64          (deploy, opcional) tar.gz base64 de deploy/kv-*.sh; se instala en
+#                   /opt/vaiven/bin. Un rollback usa los ya instalados
 #
 # La última línea de la salida es siempre VAIVEN_DEPLOY_RESULT=<resultado>:
 #   deployed     la imagen nueva responde /healthz y /api/v1/meta con su versión
@@ -45,6 +51,8 @@ ENV_NAME=${ENV_NAME:-staging}
 API_PORT=${API_PORT:-8443}
 AZURE_HOST=${AZURE_HOST:-vaiven-staging.westus2.cloudapp.azure.com}
 ROLE=${ROLE:-data}
+SECRETS_SOURCE=${SECRETS_SOURCE:-env}
+KV_BIN=/opt/vaiven/bin
 REMOTE_DIR=/opt/vaiven/$ENV_NAME
 RESULT=failed
 
@@ -71,7 +79,28 @@ if [ "$ENV_NAME" = production ] && [ "$MODE" = deploy ]; then
     case "${PULL_IMAGE:-}" in *@sha256:[0-9a-f]*) ;; *) log "producción exige PULL_IMAGE por digest (imagen@sha256:...)"; exit 1 ;; esac
 fi
 case "$ROLE" in data|app) ;; *) log "ROLE inválido: $ROLE (data o app)"; exit 1 ;; esac
-[ -f "$REMOTE_DIR/.env" ] || { log "falta $REMOTE_DIR/.env (ver deploy/.env.example)"; exit 1; }
+case "$SECRETS_SOURCE" in env|keyvault) ;; *) log "SECRETS_SOURCE inválido: $SECRETS_SOURCE (env o keyvault)"; exit 1 ;; esac
+
+# Archivo de secretos de la API: el .env de siempre, o el que genera Key Vault en tmpfs.
+if [ "$SECRETS_SOURCE" = keyvault ]; then
+    ENV_FILE=/run/vaiven/$ENV_NAME.env
+    if [ -n "${KV_B64:-}" ]; then
+        install -d -m 0750 "$KV_BIN"
+        printf '%s' "$KV_B64" | base64 -d | tar -xz -C "$KV_BIN" --no-same-owner
+        chmod 0750 "$KV_BIN"/kv-*.sh
+    fi
+    [ -x "$KV_BIN/kv-fetch.sh" ] || { log "faltan los scripts de Key Vault en $KV_BIN (KV_B64)"; exit 1; }
+else
+    ENV_FILE=$REMOTE_DIR/.env
+    [ -f "$ENV_FILE" ] || { log "falta $ENV_FILE (ver deploy/.env.example)"; exit 1; }
+fi
+
+# Con Key Vault, regenera el archivo en cada arranque (también en rollback). Si el vault
+# no responde, falla ANTES de tocar la API que está corriendo.
+prepare_secrets() {
+    [ "$SECRETS_SOURCE" = keyvault ] || return 0
+    "$KV_BIN/kv-fetch.sh" "$ENV_NAME" || { log "Key Vault no entregó los secretos de $ENV_NAME; no se toca la API"; return 1; }
+}
 
 # VM2 (ROLE=app) no tiene bases locales: la API se une a una red externa que aquí
 # queda vacía (la conexión a MongoDB y Redis va por la IP privada de VM1 en .env).
@@ -83,8 +112,15 @@ ensure_app_network() {
 
 compose_up() {
     if [ "$ROLE" = app ]; then ensure_app_network; fi
-    (cd "$REMOTE_DIR" && VAIVEN_ENV="$ENV_NAME" API_IMAGE_TAG="$1" API_PORT="$API_PORT" \
-        docker compose up -d --remove-orphans api)
+    prepare_secrets || return 1
+    if [ "$SECRETS_SOURCE" = keyvault ]; then
+        # --env-file cubre la interpolación (VAIVEN_NETWORK, etc.) y VAIVEN_ENV_FILE el env_file del servicio.
+        (cd "$REMOTE_DIR" && VAIVEN_ENV="$ENV_NAME" API_IMAGE_TAG="$1" API_PORT="$API_PORT" VAIVEN_ENV_FILE="$ENV_FILE" \
+            docker compose --env-file "$ENV_FILE" up -d --remove-orphans api)
+    else
+        (cd "$REMOTE_DIR" && VAIVEN_ENV="$ENV_NAME" API_IMAGE_TAG="$1" API_PORT="$API_PORT" \
+            docker compose up -d --remove-orphans api)
+    fi
 }
 
 # Espera hasta 60 s a que la API responda por HTTPS validando el certificado
@@ -166,7 +202,8 @@ fi
 # TLS interno hacia MongoDB y Redis (spec 024): si el .env pide una CA, compose monta
 # /opt/vaiven/ca-public en /tls; sin ese archivo la API no arrancaría. En VM1 lo deja
 # deploy/ha/tls-init.sh init; en VM2, vm1-push.sh ca.
-if grep -qE '^(MONGO|REDIS)_TLS_CA_FILE=' "$REMOTE_DIR/.env" && [ ! -f /opt/vaiven/ca-public/ca.crt ]; then
+if [ "$SECRETS_SOURCE" = keyvault ]; then prepare_secrets || exit 1; fi
+if grep -qE '^(MONGO|REDIS)_TLS_CA_FILE=' "$ENV_FILE" && [ ! -f /opt/vaiven/ca-public/ca.crt ]; then
     log "falta /opt/vaiven/ca-public/ca.crt: en VM1 ejecuta deploy/ha/tls-init.sh init; en VM2, vm1-push.sh ca"
     exit 1
 fi
