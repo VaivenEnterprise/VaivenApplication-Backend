@@ -14,7 +14,7 @@ import (
 )
 
 // CompressConfig configura la compresión gzip de respuestas (spec 018, C-08;
-// propuesta, no aprobada: se activa solo con HTTP_COMPRESSION_ENABLED).
+// aprobada: activa por omisión, se apaga con HTTP_COMPRESSION_ENABLED=false).
 type CompressConfig struct {
 	// MinBytes es el tamaño mínimo para comprimir; por debajo, gzip no ahorra.
 	MinBytes int
@@ -32,11 +32,18 @@ type CompressConfig struct {
 // DefaultCompressConfig son los valores recomendados. Exclusiones (riesgo de
 // BREACH: un secreto y texto que controla un tercero en la misma respuesta
 // comprimida por TLS):
-//   - /api/v1/auth/*: tokens de acceso y de renovación;
+//   - /api/v1/auth y /api/v1/auth/*: tokens de acceso y de renovación,
+//     verificación de correo, restablecimiento de contraseña y cualquier ruta
+//     futura de MFA bajo /auth;
+//   - /api/v1/me/mfa y /api/v1/me/mfa/*: secretos y códigos de MFA;
 //   - /api/v1/me: datos personales de la cuenta;
 //   - /api/v1/uploads/signature: firma de subida a Cloudinary;
 //   - /delivery/qr y /return/qr: token de un solo uso del QR.
 //   - /docs y /docs/*: documentación y recursos asociados.
+//
+// Además, por defensa en profundidad, nunca se comprime una respuesta que
+// lleve Set-Cookie o Authorization (la cabecera la pone el handler antes de
+// escribir el cuerpo); no depende de la ruta.
 //
 // La exclusión es por ruta, no por Cache-Control: desde la spec 012-T003 toda
 // respuesta autenticada lleva no-store (privacidad de cachés), y eso no la
@@ -45,8 +52,8 @@ func DefaultCompressConfig() CompressConfig {
 	return CompressConfig{
 		MinBytes:        1024,
 		Level:           DefaultLevel,
-		ExcludePrefixes: []string{"/api/v1/auth/", "/docs/"},
-		ExcludeExact:    []string{"/api/v1/me", "/api/v1/uploads/signature", "/docs"},
+		ExcludePrefixes: []string{"/api/v1/auth/", "/api/v1/me/mfa/", "/docs/"},
+		ExcludeExact:    []string{"/api/v1/auth", "/api/v1/me", "/api/v1/me/mfa", "/api/v1/uploads/signature", "/docs"},
 		ExcludeSuffixes: []string{"/delivery/qr", "/return/qr"},
 	}
 }
@@ -185,7 +192,7 @@ func (c *compressWriter) Write(p []byte) (int, error) {
 // eligible decide por cabeceras: tipo comprimible y sin codificación previa.
 func (c *compressWriter) eligible() bool {
 	h := c.Header()
-	if h.Get("Content-Encoding") != "" {
+	if h.Get("Content-Encoding") != "" || h.Get("Set-Cookie") != "" || h.Get("Authorization") != "" {
 		return false
 	}
 	ct, _, err := mime.ParseMediaType(h.Get("Content-Type"))
