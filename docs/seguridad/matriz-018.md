@@ -88,3 +88,19 @@ Tras fusionar la PR #107 en `develop` (`b819278`):
   2. fijar la variable `ALERT_ASSIGNEES=JosephYanez27`;
   3. ejecutar `Security alerts` con `synthetic=A1…A6` y enlazar los 6 issues;
   4. que el destinatario **confirme** que recibió los avisos.
+
+## Spec 019, Fase 1: MFA TOTP para administración (2026-11-29)
+
+Cierra la alta **H2** (cuentas de administración sin segundo factor). Aprobada por la persona dueña el 2026-11-29 (`specs/019-identidad-fuerte/spec.md` §10).
+
+| Control | Implementación | Prueba y evidencia | Estado |
+|---|---|---|---|
+| **MFA TOTP** (RFC 6238) | `internal/auth/domain/totp.go` con la biblioteca estándar (HMAC-SHA1, 6 dígitos, 30 s, ±1 paso); sin dependencias nuevas | Vectores del apéndice B del RFC; ventana −2/−1/0/+1/+2 | **Implementado y validado en local** |
+| **Secreto cifrado en reposo** | AES-256-GCM con `MFA_ENCRYPTION_KEY` (≥ 32 bytes, distinta del JWT), ligado a la cuenta; rotación con `MFA_ENCRYPTION_KEY_PREVIOUS` | Round-trip, otra cuenta/llave/texto alterado → ilegible; el documento de MongoDB no contiene el secreto | **Implementado y validado** |
+| **Anti-replay y concurrencia** | `users.mfa.lastStep` con actualización condicional atómica en MongoDB; códigos de recuperación y `mfaToken` de un solo uso por `$pull` | N envíos simultáneos del mismo código → 1 sesión (MongoDB real) | **Implementado y validado** |
+| **Fuerza bruta** | 5 códigos erróneos consumen el `mfaToken`; 10 intentos por cuenta cada 15 min (Redis con respaldo local); límite por IP propio en `login/mfa`; 429 con `Retry-After` | Pruebas de usecase, HTTP e integración | **Implementado y validado** |
+| **`amr` y `RequireRole`** | El JWT lleva `amr` (`["pwd"]`/`["pwd","otp"]`), la familia de refresh lo conserva y `RequireRole(admin)` exige `otp` con `MFA_REQUIRED_FOR_ADMIN=true` (403 `forbidden` con `details` `mfa`; sin código de error nuevo, Art. IV.3) | `TestAdminOperationsRequireSecondFactor`: las 6 rutas `/admin/*` rechazan una sesión sin `otp`; flujo completo contra MongoDB real | **Implementado y validado en local** |
+| **Eventos** | `mfa.enrolled`, `mfa.disabled`, `mfa.failed` (`denied`/`replayed`), `mfa.recovery_used`, `mfa.enroll_started`, `authz.mfa_required`, con el formato común y sin PII | Pruebas que revisan que ningún evento lleve secreto, código, `mfaToken`, contraseña ni correo | **Implementado y validado** |
+| **Baja de cuenta** | `Deactivate` quita `mfa` (`$unset`); `$jsonSchema` de `users` con el subdocumento opcional y sin `null` | Integración: tras `DELETE /me` no queda `mfa` ni ningún `null` | **Implementado y validado** |
+
+**Pendiente para declarar H2 cerrada:** desplegar con `MFA_ENCRYPTION_KEY`, enrolar a las cuentas admin y encender `MFA_REQUIRED_FOR_ADMIN` en staging (y luego en producción) según `docs/seguridad/mfa-administracion.md`; verificar con una sesión solo de contraseña (403) y otra con `otp` (200). Quedan fuera de esta fase el *step-up*, las sesiones por dispositivo, el bloqueo progresivo y la lista de contraseñas filtradas (019 en Borrador).

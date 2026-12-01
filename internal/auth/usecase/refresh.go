@@ -47,7 +47,7 @@ func (s *Service) Refresh(ctx context.Context, token string) (Tokens, error) {
 	if rt.CredentialGeneration != u.CredentialGeneration {
 		return Tokens{}, domain.ErrInvalidSession
 	}
-	return s.issueSession(ctx, u, rt.FamilyID)
+	return s.issueSession(ctx, u, rt.FamilyID, rt.MFA)
 }
 
 // findRefresh busca un refresh token por su hash. Un token vacío, demasiado

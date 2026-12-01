@@ -30,6 +30,7 @@ type refreshDoc struct {
 	RevokedAt            *time.Time    `bson:"revokedAt,omitempty"`
 	CreatedAt            time.Time     `bson:"createdAt"`
 	CredentialGeneration int64         `bson:"credentialGeneration,omitempty"`
+	MFA                  bool          `bson:"mfa,omitempty"`
 }
 
 func (d refreshDoc) toDomain() domain.RefreshToken {
@@ -43,6 +44,7 @@ func (d refreshDoc) toDomain() domain.RefreshToken {
 		RevokedAt:            utcPtr(d.RevokedAt),
 		CreatedAt:            d.CreatedAt.UTC(),
 		CredentialGeneration: d.CredentialGeneration,
+		MFA:                  d.MFA,
 	}
 }
 
@@ -92,6 +94,7 @@ func (r *RefreshRepo) Create(ctx context.Context, t domain.RefreshToken) error {
 		ExpiresAt:            t.ExpiresAt,
 		CreatedAt:            t.CreatedAt,
 		CredentialGeneration: t.CredentialGeneration,
+		MFA:                  t.MFA,
 	}
 	if _, err := r.col.InsertOne(ctx, d); err != nil {
 		return fmt.Errorf("refresh_tokens: insertar: %w", err)
