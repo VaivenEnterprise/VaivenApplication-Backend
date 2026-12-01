@@ -101,7 +101,7 @@ func authenticateWithGeneration(tokens TokenParser, revoked RevocationChecker, g
 					return
 				}
 			}
-			ctx := auth.WithIdentity(r.Context(), auth.Identity{UserID: c.UserID, Role: c.Role})
+			ctx := auth.WithIdentity(r.Context(), auth.Identity{UserID: c.UserID, Role: c.Role, AMR: c.AMR})
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
@@ -116,9 +116,19 @@ func authenticateWithGeneration(tokens TokenParser, revoked RevocationChecker, g
 // la cuenta, no abre las rutas de administración. La lectura solo ocurre si
 // el token ya trae el rol pedido, así que las demás peticiones no tocan la
 // base. lookup es obligatorio.
-func RequireRole(role domain.Role, lookup UserLookup, log *slog.Logger) func(http.Handler) http.Handler {
+//
+// Con WithMFARequired(true) y el rol admin, la sesión debe además haber pasado
+// el segundo factor (amr con «otp», spec 019): sin él responde 403 forbidden con
+// details [{field: "mfa", issue: "enrollment_required"|"required"}]. Una cuenta
+// admin sin el factor activo puede enrolarlo (las rutas /me/mfa no usan este
+// middleware) y debe volver a iniciar sesión con el código.
+func RequireRole(role domain.Role, lookup UserLookup, log *slog.Logger, opts ...RoleOption) func(http.Handler) http.Handler {
 	if lookup == nil {
 		panic("authhttp.RequireRole: lookup es obligatorio (AUD-017)")
+	}
+	var cfg roleConfig
+	for _, o := range opts {
+		o(&cfg)
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -151,9 +161,28 @@ func RequireRole(role domain.Role, lookup UserLookup, log *slog.Logger) func(htt
 				respond.Error(w, r, domain.ErrForbiddenRole)
 				return
 			}
+			if cfg.mfaRequired && role == domain.RoleAdmin && !auth.HasAMR(r.Context(), amrOTP) {
+				middleware.LogSecurityEvent(r.Context(), log, "authz.mfa_required", "denied", "high", "authz", "user:"+id)
+				respond.Error(w, r, domain.NewMFARequired(!u.MFA.Enabled()))
+				return
+			}
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// amrOTP es el método de autenticación que deja el segundo factor (RFC 8176).
+const amrOTP = "otp"
+
+type roleConfig struct{ mfaRequired bool }
+
+// RoleOption ajusta RequireRole.
+type RoleOption func(*roleConfig)
+
+// WithMFARequired exige el segundo factor en la sesión de un admin
+// (MFA_REQUIRED_FOR_ADMIN, spec 019).
+func WithMFARequired(required bool) RoleOption {
+	return func(c *roleConfig) { c.mfaRequired = required }
 }
 
 // RequireActive bloquea con 403 forbidden a una cuenta suspendida (RF-13). Las
