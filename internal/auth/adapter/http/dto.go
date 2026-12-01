@@ -33,6 +33,24 @@ type loginRequest struct {
 	Password string `json:"password" validate:"required,max=72"`
 }
 
+type loginMFARequest struct {
+	MFAToken string `json:"mfaToken" validate:"required,max=128"`
+	Code     string `json:"code" validate:"required,max=32"`
+}
+
+type mfaEnrollRequest struct {
+	Password string `json:"password" validate:"required,max=72"`
+}
+
+type mfaConfirmRequest struct {
+	Code string `json:"code" validate:"required,max=32"`
+}
+
+type mfaDisableRequest struct {
+	Password string `json:"password" validate:"required,max=72"`
+	Code     string `json:"code" validate:"required,max=32"`
+}
+
 type refreshRequest struct {
 	RefreshToken string `json:"refreshToken" validate:"required,max=128"`
 }
@@ -88,6 +106,8 @@ type userResponse struct {
 	RatingCount     int64      `json:"ratingCount"`
 	CreatedAt       time.Time  `json:"createdAt"`
 	EmailVerifiedAt *time.Time `json:"emailVerifiedAt,omitempty"`
+	// MFAEnabled indica si la cuenta tiene el segundo factor activo (spec 019).
+	MFAEnabled bool `json:"mfaEnabled"`
 }
 
 func toUserResponse(u domain.User) userResponse {
@@ -101,6 +121,7 @@ func toUserResponse(u domain.User) userResponse {
 		RatingCount:     u.RatingCount,
 		CreatedAt:       u.CreatedAt.UTC(),
 		EmailVerifiedAt: u.EmailVerifiedAt,
+		MFAEnabled:      u.MFA.Enabled(),
 	}
 }
 
@@ -139,6 +160,23 @@ func toTokensResponse(t usecase.Tokens) tokensResponse {
 type authResponse struct {
 	User   userResponse   `json:"user"`
 	Tokens tokensResponse `json:"tokens"`
+}
+
+// mfaChallengeResponse es la respuesta 200 de login cuando la cuenta tiene el
+// segundo factor: sin usuario ni tokens de sesión (spec 019, RF-05).
+type mfaChallengeResponse struct {
+	MFARequired bool   `json:"mfaRequired"`
+	MFAToken    string `json:"mfaToken"`
+	ExpiresIn   int64  `json:"expiresIn"`
+}
+
+type mfaEnrollmentResponse struct {
+	OTPAuthURI string `json:"otpauthUri"`
+	ExpiresIn  int64  `json:"expiresIn"`
+}
+
+type mfaRecoveryCodesResponse struct {
+	RecoveryCodes []string `json:"recoveryCodes"`
 }
 
 type refreshResponse struct {

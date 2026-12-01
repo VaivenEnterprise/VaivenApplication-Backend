@@ -62,7 +62,7 @@ Corridas de GitHub del SHA exacto `9062500`: CI push [46194749128](https://githu
 | 30 | CDN de imágenes | Sí, Cloudinary (URLs firmadas con caducidad, invalidación al borrar) | `internal/images/adapter/cloudinary` | Código | — |
 | 31 | Observabilidad en la nube | Parcial: logs JSON en la VM, health/ready, alertas A1–A6 por Actions | `scripts/alert-scan.sh`, `security-alerts.yml` | CI verde (46192750578) | Sin Azure Monitor/Log Analytics, sin métricas ni trazas, Better Stack sin aplicar |
 | 32 | ¿JWT con Redis? | Sí, para la revocación de access tokens; los refresh viven en Mongo como hash | `internal/platform/redis/revocation.go` | CI | — |
-| 33 | Caching / Rate limiting / Middleware / Pagination / Indexing / JSON / Compression | Sí / Sí / Sí (9 en cadena) / Sí (cursor) / Sí (51) / Sí / gzip implementado pero apagado | `internal/adapter/http/router.go`, `middleware/compress.go` | Código | Compresión desactivada |
+| 33 | Caching / Rate limiting / Middleware / Pagination / Indexing / JSON / Compression | Sí / Sí / Sí (9 en cadena) / Sí (cursor) / Sí (51) / Sí / Payload compression: sí (gzip, excluye autenticación) | `internal/adapter/http/router.go`, `middleware/compress.go` | Código | Compresión encendida por omisión (T060) |
 | 34 | Versionamiento | `/api/v1`, versión en `/meta`, imagen etiquetada por commit | `handler/meta.go`, `deploy-staging.yml` | Verificado en vivo | Sin tags git, semver ni CHANGELOG |
 
 ## 2. Trazabilidad de las 73 operaciones

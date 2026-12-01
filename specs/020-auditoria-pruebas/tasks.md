@@ -168,3 +168,8 @@
   - Agente: `qa-go` / devsecops · Dueño: BE-B · Depende de: T006, T051
   - Aceptación: `zap-isolated.yml` ejecuta, además de la persona de usuario y de las 2 lecturas pasivas de T051, un escaneo activo con la persona admin sintética sobre las 6 operaciones `/admin/*` (red interna sin salida) y falla si no se alcanzan las 6 o si hay una High sin excepción; `zap-staging.yml` corre el baseline solo pasivo contra `vars.STAGING_URL` tras cada «Deploy staging» exitoso (`workflow_run`), con puerta en High y rechazo de producción
   - Refs: RF-18, pentest interno §6
+- [x] **T052** [P] Escaneo de IaC Bicep con PSRule for Azure (puerta de seguridad)
+  - Archivos: `ps-rule.yaml`, `scripts/psrule-iac.ps1`, `.github/workflows/iac.yml`, `docs/seguridad/iac-riesgos-aceptados.md`
+  - Agente: `qa-go` / devsecops · Dueño: BE-B · Depende de: ninguna
+  - Aceptación: paso «PSRule for Azure» (módulo 1.47.0 fijado, gratuito) en `iac.yml`; falla con reglas de nivel Error del pilar Security; riesgos aceptados (subred sin NAT, salida lateral del NSG, Trusted Launch en ARM, SSH por IP de administración) suprimidos con motivo y fecha de revisión; prueba negativa local sin supresiones falla con 2 reglas
+  - Refs: pentest interno §6
