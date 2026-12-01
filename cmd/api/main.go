@@ -621,7 +621,7 @@ type accountDeletion struct {
 // rutas, con el límite de register, login y refresh sobre el limitador común.
 // Devuelve también los servicios que procesan bajas y correo en segundo plano.
 func newAuthModule(cfg config.Config, log *slog.Logger, users *authmongo.UserRepo, refresh *authmongo.RefreshRepo, emailRepo *authmongo.EmailChallengeRepo, limiter ratelimit.Limiter, bookings authusecase.ActiveBookingChecker, revocations revocation.Store, deletion accountDeletion) (*authhttp.Module, *authusecase.Service, *authusecase.EmailService, error) {
-	jwt, err := security.NewJWT(cfg.Auth.AccessSecret.Reveal(), cfg.Auth.AccessTTL)
+	jwt, err := security.NewJWTWithKeys(cfg.Auth.JWTKeys(), cfg.Auth.AccessTTL)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("no se pudo configurar JWT: %w", err)
 	}

@@ -3,6 +3,8 @@ package config
 import (
 	"strconv"
 	"time"
+
+	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/platform/security"
 )
 
 // minJWTSecretLen es la longitud mínima de JWT_ACCESS_SECRET (spec 003, P-02).
@@ -16,8 +18,23 @@ const minPIIKeyLen = 32
 
 // Auth es la configuración de la autenticación (spec 003, plan §5).
 type Auth struct {
-	// AccessSecret firma los tokens de acceso (HS256). Obligatorio salvo en test.
+	// AccessSecret firma los tokens de acceso HS256 y, con AcceptHS256, valida los
+	// HS256 emitidos antes de migrar a ES256. Obligatorio con HS256 (salvo en
+	// test) y con AcceptHS256; opcional con ES256 puro.
 	AccessSecret Secret
+	// AccessAlg es el algoritmo de los tokens nuevos: HS256 o ES256 (spec 024,
+	// fase 4). Por omisión ES256 si hay JWT_SIGNING_KEY y HS256 si no.
+	AccessAlg string
+	// SigningKey es la clave privada ES256 (PKCS#8 P-256, PEM o su base64 en una
+	// línea) y SigningKID su identificador (cabecera kid).
+	SigningKey Secret
+	SigningKID string
+	// VerifyKeys son claves PÚBLICAS anteriores (kid=base64(PEM)) que se siguen
+	// aceptando durante la rotación; son públicas, no secretas.
+	VerifyKeys []security.VerifyKey
+	// AcceptHS256 acepta además tokens HS256 firmados con AccessSecret. Es
+	// temporal: solo para migrar sin cerrar sesiones.
+	AcceptHS256 bool
 	// AccessTTL es la vida del token de acceso (15 min por defecto).
 	AccessTTL time.Duration
 	// RefreshTTL es la vida del refresh token (30 días por defecto).
@@ -69,8 +86,27 @@ func loadAuth(r *reader, appEnv string) Auth {
 		RateLimitPerMin:         r.positiveInt("RATE_LIMIT_AUTH_PER_MIN", 10),
 		LoginAttemptsPerAccount: r.positiveInt("LOGIN_ATTEMPTS_PER_ACCOUNT", 20),
 	}
+	loadJWTKeys(r, appEnv, &a)
+	loadMFA(r, appEnv, &a)
+	return a
+}
+
+// loadJWTKeys lee el algoritmo y las claves de los tokens de acceso (spec 024,
+// fase 4). Ningún mensaje de error incluye el valor de una clave.
+func loadJWTKeys(r *reader, appEnv string, a *Auth) {
+	signing := r.text("JWT_SIGNING_KEY", "")
+	defAlg := security.AlgHS256
+	if signing != "" {
+		defAlg = security.AlgES256
+	}
+	a.AccessAlg = r.oneOf("JWT_ACCESS_ALG", defAlg, security.AlgHS256, security.AlgES256)
+	a.AcceptHS256 = r.boolean("JWT_ACCEPT_HS256", false)
+	a.SigningKey = Secret(signing)
+	a.SigningKID = r.text("JWT_SIGNING_KID", "")
+
+	needSecret := a.AccessAlg == security.AlgHS256 || a.AcceptHS256
 	var secret string
-	if appEnv == EnvTest {
+	if appEnv == EnvTest || !needSecret {
 		secret = r.text("JWT_ACCESS_SECRET", "")
 	} else {
 		secret = r.required("JWT_ACCESS_SECRET")
@@ -82,6 +118,51 @@ func loadAuth(r *reader, appEnv string) Auth {
 	loadMFA(r, appEnv, &a)
 	loadPII(r, &a)
 	return a
+
+	list, err := security.ParseVerifyKeys(r.text("JWT_VERIFY_KEYS", ""))
+	if err != nil {
+		r.fail("JWT_VERIFY_KEYS", err.Error())
+	}
+	a.VerifyKeys = list
+
+	if a.AccessAlg == security.AlgHS256 {
+		if signing != "" {
+			r.fail("JWT_SIGNING_KEY", "solo aplica con JWT_ACCESS_ALG=ES256")
+		}
+		if len(list) > 0 {
+			r.fail("JWT_VERIFY_KEYS", "solo aplica con JWT_ACCESS_ALG=ES256")
+		}
+		return
+	}
+	// ES256: la clave y el kid son obligatorios en todos los entornos y se
+	// validan al cargar, para fallar al arrancar y no al primer login.
+	if signing == "" {
+		r.fail("JWT_SIGNING_KEY", "obligatoria con JWT_ACCESS_ALG=ES256")
+	} else if _, err := security.ParseECPrivateKey(signing); err != nil {
+		r.fail("JWT_SIGNING_KEY", "debe ser un PEM PKCS#8 EC P-256 (o su base64 en una línea)")
+	}
+	if !security.ValidKID(a.SigningKID) {
+		r.fail("JWT_SIGNING_KID", "obligatorio con ES256: 1 a 64 caracteres A-Z a-z 0-9 . _ -")
+	}
+	seen := map[string]bool{a.SigningKID: true}
+	for _, vk := range list {
+		if seen[vk.KID] {
+			r.fail("JWT_VERIFY_KEYS", "kid repetido o igual a JWT_SIGNING_KID: "+vk.KID)
+		}
+		seen[vk.KID] = true
+		if _, err := security.ParseECPublicKey(vk.PublicPEM); err != nil {
+			r.fail("JWT_VERIFY_KEYS", "la clave pública de "+vk.KID+" debe ser un PEM PKIX EC P-256 en base64")
+		}
+	}
+}
+
+// JWTKeys traduce la configuración al emisor de tokens de acceso.
+func (a Auth) JWTKeys() security.KeyConfig {
+	return security.KeyConfig{
+		Alg: a.AccessAlg, HMACSecret: a.AccessSecret.Reveal(),
+		SigningKey: a.SigningKey.Reveal(), SigningKID: a.SigningKID,
+		VerifyKeys: a.VerifyKeys, AcceptHS256: a.AcceptHS256,
+	}
 }
 
 // loadMFA lee la configuración del segundo factor (spec 019). La llave de

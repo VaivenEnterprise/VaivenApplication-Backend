@@ -57,6 +57,7 @@ func TestLoadDefaults(t *testing.T) {
 		},
 		Auth: Auth{
 			AccessSecret:            Secret(jwtSecret),
+			AccessAlg:               "HS256",
 			AccessTTL:               15 * time.Minute,
 			RefreshTTL:              720 * time.Hour,
 			RateLimitPerMin:         10,

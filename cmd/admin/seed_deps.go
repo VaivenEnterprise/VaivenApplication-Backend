@@ -82,7 +82,7 @@ func seedDepsOn(ctx context.Context, cfg config.Config, db *drv.Database, imgs i
 	if err != nil {
 		return seedDeps{}, err
 	}
-	jwt, err := security.NewJWT(cfg.Auth.AccessSecret.Reveal(), cfg.Auth.AccessTTL)
+	jwt, err := security.NewJWTWithKeys(cfg.Auth.JWTKeys(), cfg.Auth.AccessTTL)
 	if err != nil {
 		return seedDeps{}, fmt.Errorf("configurar JWT: %w", err)
 	}
