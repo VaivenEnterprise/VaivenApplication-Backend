@@ -74,6 +74,8 @@ const run = (name, args, extraEnv = {}) =>
         HOME: work,
         KEYVAULT_NAME: 'vault-de-prueba',
         KV_ALLOW_INSECURE_TEST: '1',
+        // El runner de CI no es root: kv-verify acepta este uid solo en modo prueba.
+        KV_TEST_EXPECT_UID: String(process.getuid?.() ?? 0),
         KV_TEST_VAULT_URL: `http://127.0.0.1:${mock.port}`,
         KV_TEST_IMDS_URL: `http://127.0.0.1:${mock.port}/metadata/identity/oauth2/token`,
         VAIVEN_RUN_DIR: join(work, 'run'),
