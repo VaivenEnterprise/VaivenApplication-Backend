@@ -126,6 +126,7 @@
   - Aceptación · el documento de MongoDB no contiene el teléfono en claro; `/me` y `/users/{id}` devuelven lo mismo; `PII_ENCRYPTION_KEY` propia con rotación; AAD por cuenta y campo; lectura tolerante del texto en claro heredado; `admin encrypt-pii` con dry-run por omisión, `--apply --backup-ref`, idempotente y solo conteos; la baja sigue haciendo `$unset`. Despliegue por pasos en `docs/seguridad/cifrado-por-campo.md` (pendiente de ejecutar en staging por `devops-mcp`).
 
 ## Fase 4 (fuera de esta spec)
+## Fase 4 (JWT ES256; F4-02 sigue fuera de esta spec)
 
-- [ ] **F4-01** JWT ES256 con `kid`, rotación sin corte y clave en Key Vault (BE-A con `devops-mcp`). Requiere spec o enmienda propias.
+- [x] **F4-01** JWT ES256 con `kid`, rotación sin corte y clave en Key Vault. **Código y pruebas hechos** (`security.NewJWTWithKeys`, `JWT_SIGNING_KEY/KID`, `JWT_VERIFY_KEYS`, `JWT_ACCEPT_HS256`, `admin jwt-keygen`; runbook en `docs/seguridad/rotacion-jwt-es256.md`). Falta solo el despliegue: generar la clave en VM1, `kv-import.sh` y las dos fases del runbook §5 (`devops-mcp`, con aprobación humana); no cierra H5 hasta entonces.
 - [ ] **F4-02** Retiro del `.env` de staging y producción y adaptación de `vm-admin.sh`, `set-ai-key.sh` y `set-reco.sh` para leer `/run/vaiven/<entorno>.env`.

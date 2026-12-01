@@ -80,5 +80,5 @@ Antes de borrar `.env` hay que adaptar lo que aún lo lee: `scripts/vm-admin.sh`
 ## 8. Cambios de un secreto y rotación
 
 - Cambiar un valor: actualiza el `.env` y repite `kv-import.sh` (o, con `Secrets Officer`, `az keyvault secret set`); luego un despliegue (o `--force-recreate api`) para que la API lo tome.
-- Rotar `JWT_ACCESS_SECRET` hoy cierra todas las sesiones (HS256 sin `kid`); la rotación sin corte es la fase 4.
+- Rotar `JWT_ACCESS_SECRET` (HS256 sin `kid`) invalida al instante los tokens de acceso (la app renueva con su refresh). La rotación sin corte con ES256 y `kid`, y la subida de `staging-JWT-SIGNING-KEY` y `staging-JWT-SIGNING-KID` con `kv-import.sh`, están en [`rotacion-jwt-es256.md`](rotacion-jwt-es256.md).
 - Producción (solo con orden): secretos `production-*`, mismos pasos con `ENV_NAME=production`, `vars.SECRETS_SOURCE_PRODUCTION` y su propia ventana.
