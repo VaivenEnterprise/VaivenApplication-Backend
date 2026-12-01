@@ -7,6 +7,8 @@
 //	go run ./cmd/admin verify-no-nulls
 //	go run ./cmd/admin migrate-remove-nulls [--apply --backup-ref REF]
 //	go run ./cmd/admin resume-deletions
+//	go run ./cmd/admin audit-provision
+//	go run ./cmd/admin audit-verify [--head HASH] [--export-head]
 //	go run ./cmd/admin enforce-validators [--apply [--yes-production]] [--tolerant]
 //	SEED_CREDENTIALS_FILE=/ruta/fuera/del/repo go run ./cmd/admin seed
 //	go run ./cmd/admin smoke --base-url https://host:8443
@@ -55,6 +57,19 @@ subcomandos:
                    acceso en Redis y quita deletionPending cuando no queda
                    nada; idempotente, imprime solo contadores; sale con 0, 1
                    (hubo jobs agotados) o 2 (error)
+  audit-provision  crea en audit_log el $jsonSchema estricto y los índices únicos
+                   (seq, prevHash); exige un usuario dbAdmin, se ejecuta una vez
+                   por entorno antes de desplegar la API que audita; idempotente;
+                   sale con 0 o 2
+  audit-verify [--head HASH] [--export-head]
+                   verifica la bitácora de auditoría (audit_log): recorre la
+                   cadena de hash, solo lectura (rol read), e informa el total y
+                   el hash de cabeza; si hay un registro modificado, eliminado,
+                   duplicado, reordenado o insertado a mano, imprime solo su
+                   posición (seq) e identificador y sale con 1; --head detecta
+                   un borrado de la cola contra un hash anclado fuera de la
+                   base; --export-head imprime «total hash» para anclarlo;
+                   sale con 0, 1 (manipulación) o 2 (error)
   seed [--scale N] crea los datos de demostración de forma idempotente; las
                    contraseñas salen del archivo de SEED_CREDENTIALS_FILE;
                    nunca con APP_ENV=production; --scale solo en development
@@ -87,7 +102,7 @@ func run(args []string, stdout, stderr io.Writer, load func() (config.Config, er
 	deps := resolveExtras(extras)
 	// Solo seed, smoke, eval-recommendations, seed-interactions y migrate-remove-nulls aceptan
 	// opciones; los demás, ningún argumento extra.
-	withOptions := map[string]bool{"seed": true, "smoke": true, "eval-recommendations": true, "seed-interactions": true, "migrate-remove-nulls": true, "enforce-validators": true}
+	withOptions := map[string]bool{"seed": true, "smoke": true, "eval-recommendations": true, "seed-interactions": true, "migrate-remove-nulls": true, "enforce-validators": true, "audit-verify": true}
 	if len(args) == 0 || (len(args) > 1 && !withOptions[args[0]]) {
 		_, _ = fmt.Fprint(stderr, usage)
 		return 2
@@ -165,6 +180,10 @@ func run(args []string, stdout, stderr io.Writer, load func() (config.Config, er
 		return runMigrateNulls(args[1:], stdout, stderr, load, deps.migrate)
 	case "enforce-validators":
 		return runEnforceValidators(args[1:], stdout, stderr, load, deps.enforce)
+	case "audit-provision":
+		return runAuditProvision(stdout, stderr, load, deps.auditProvision)
+	case "audit-verify":
+		return runAuditVerify(args[1:], stdout, stderr, load, deps.audit)
 	case "resume-deletions":
 		return runResumeDeletions(stdout, stderr, load, deps.resume)
 	default:
@@ -181,6 +200,9 @@ type extraDeps struct {
 	migrate migrateFactory
 	resume  resumeFactory
 	enforce enforceFactory
+	audit   auditFactory
+	// auditProvision crea el validador y los índices de audit_log.
+	auditProvision auditProvisioner
 }
 
 func resolveExtras(extras []extraDeps) extraDeps {
@@ -199,6 +221,12 @@ func resolveExtras(extras []extraDeps) extraDeps {
 	}
 	if d.enforce == nil {
 		d.enforce = mongoEnforce
+	}
+	if d.audit == nil {
+		d.audit = mongoAudit
+	}
+	if d.auditProvision == nil {
+		d.auditProvision = mongoAuditProvision
 	}
 	return d
 }

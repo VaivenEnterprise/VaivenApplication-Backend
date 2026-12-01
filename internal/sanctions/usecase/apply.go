@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/audit"
 	shared "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/domain"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/notify"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/sanctions/domain"
@@ -51,12 +52,23 @@ func (s *Service) Apply(ctx context.Context, adminID, userID string, in Input) (
 	if err := s.checkReferences(ctx, sanction); err != nil {
 		return domain.Sanction{}, err
 	}
-	if sanction.Type == domain.TypeSuspension {
-		if err := s.d.Admin.Suspend(ctx, userID, *sanction.EndsAt); err != nil {
-			return domain.Sanction{}, fmt.Errorf("sanctions: suspender cuenta: %w", err)
+	// La suspensión, el registro de la sanción y la entrada de auditoría van en
+	// una sola transacción (spec 020, RF-05): sin registro de auditoría no hay
+	// sanción (503).
+	var saved domain.Sanction
+	err = s.d.Audit.Do(ctx, adminID, audit.SanctionApply, func(tx context.Context) (string, error) {
+		if sanction.Type == domain.TypeSuspension {
+			if err := s.d.Admin.Suspend(tx, userID, *sanction.EndsAt); err != nil {
+				return "", fmt.Errorf("sanctions: suspender cuenta: %w", err)
+			}
 		}
-	}
-	saved, err := s.d.Repo.Create(ctx, sanction)
+		created, err := s.d.Repo.Create(tx, sanction)
+		if err != nil {
+			return "", err
+		}
+		saved = created
+		return userID, nil
+	})
 	if err != nil {
 		return domain.Sanction{}, err
 	}

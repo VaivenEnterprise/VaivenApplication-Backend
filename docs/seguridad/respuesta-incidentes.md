@@ -46,3 +46,27 @@ El código de salida es 2 si se dispara alguna alerta.
 - se respeta el umbral (uno menos no alerta).
 
 Corre en cada PR.
+
+# Bitácora de auditoría inmutable (spec 020, Fase 2)
+
+- **Qué es:** colección `audit_log` de solo anexar con cadena de hash SHA-256. Complementa (no reemplaza) los eventos `security_event` de los registros: el log rota y vive en la VM; la bitácora prueba **quién hizo qué** y se verifica.
+- **Qué se audita (catálogo cerrado):** `sanction.apply`, `incident.close`, `admin.incident.note.add`, `admin.report.resolve`, `admin.personal_data.read` (un administrador abre el detalle de una incidencia de terceras personas), `payment.report`, `payment.confirm`, `account.delete`, `auth.admin_login` y `auth.refresh_reuse`. Cada registro guarda solo actor y objetivo (ids de 24 hexadecimales), acción, hora UTC, `requestId` y resultado. Nunca correos, teléfonos, IP completas, notas, motivos ni montos.
+- **Fallo cerrado:** la acción y su registro van en la misma transacción de MongoDB; si no se puede escribir el registro, la operación responde 503 sin efectos y se emite el evento `audit.write_failed` (severidad alta). Excepción deliberada: `auth.refresh_reuse` es de mejor esfuerzo (la respuesta ya es 401 y la revocación de la familia no debe esperar).
+- **Límites conocidos:** no se registran los inicios de sesión fallidos de administradores (revelaría por tiempo de respuesta qué correos son admin; ya salen como `auth.login_failed`); las listas de administración no se auditan, solo el detalle de una incidencia; los cambios de correo, contraseña y MFA y `sanction.lift` están en el catálogo pero aún no se emiten (sin ruta o sin la spec 019).
+
+## Verificar la cadena
+
+```bash
+go run ./cmd/admin audit-verify                 # 0 = íntegra, 1 = manipulación, 2 = error
+go run ./cmd/admin audit-verify --export-head   # imprime "total hash" para anclar
+go run ./cmd/admin audit-verify --head <hash>   # detecta el borrado de la cola
+```
+
+- **Ancla externa (RF-08):** después de cada revisión, guardar la salida de `--export-head` **fuera de la base** (comentario del issue de la revisión o archivo versionado; no contiene datos). Sin ancla, quien borre las últimas entradas no se detecta; con ancla, `--head` falla si el hash anclado ya no está en la cadena.
+- **Periodicidad:** al terminar cada revisión de seguridad y antes de cada simulacro trimestral (C-10), contra staging, en solo lectura. La CI (`go test -tags=integration`) ejecuta `TestIntegrationAuditVerifyCommand`, `TestIntegrationVerifyDetectsTampering` y las demás pruebas de manipulación contra una base real: si la detección falla, la CI se pone en rojo.
+- **Si sale 1:** no ejecutar escrituras sobre `audit_log`. Anotar la `seq` y el identificador que imprimió, conservar un volcado de solo lectura de la colección y de los registros de MongoDB, avisar al responsable de seguridad y tratarlo como un incidente de integridad (rotar credenciales de MongoDB y revisar quién tuvo acceso con permisos de `update` o `remove`).
+
+## Retención (RF-07)
+
+12 meses como mínimo, igual que la baja de cuenta (spec 021, D-4), sin purga automática y sin TTL. Pasado ese plazo, una purga manual conserva la cabeza anclada: se exporta el hash de cabeza y el total, y se documenta la nueva génesis antes de borrar. La baja de cuenta no rompe la cadena: la bitácora solo guarda el id seudónimo.
+

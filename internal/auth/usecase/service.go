@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/audit"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/domain"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/usecase/ratelimit"
 )
@@ -64,6 +65,11 @@ type Deps struct {
 	Images       ImageDestroyer
 	Notices      NoticeSender
 	EmailErasure EmailErasure
+	// Audit registra en la bitácora inmutable (spec 020): la baja de cuenta (en su
+	// transacción, fallo cerrado), el inicio de sesión de administradores (fallo
+	// cerrado) y la reutilización de un refresh token (mejor esfuerzo). Apagado
+	// (valor cero) no audita.
+	Audit audit.Guard
 
 	// Segundo factor TOTP (spec 019). Con MFA o Cipher en nil el factor no está
 	// disponible: las rutas responden 503 y una cuenta que ya lo tenga no inicia
