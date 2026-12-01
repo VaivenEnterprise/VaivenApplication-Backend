@@ -170,3 +170,35 @@ Para detener el correo, volver a `SMTP_ENABLED=false` y recrear la API. Rotar `S
 Los JWT y tokens de actualización anteriores a este despliegue se interpretan como generación de credenciales cero y siguen sujetos a sus reglas de caducidad y revocación. Al restablecer una contraseña, MongoDB incrementa la generación de esa cuenta y elimina sus tokens de actualización anteriores. La API sigue comprobando la generación aunque se desactive el envío.
 
 Durante un incidente de correo, desactivar el envío con la versión de la API que comprueba generaciones. Revertir a una versión anterior a la 023 requiere revisar primero la revocación de las sesiones emitidas antes de los restablecimientos.
+
+## 11. Bitácora de auditoría inmutable `audit_log` (spec 020, Fase 2)
+
+La colección `audit_log` es de **solo anexar**: la API inserta y lee; nunca actualiza ni borra. Cada registro lleva `seq`, `prevHash` y `hash` (SHA-256 encadenado); alterar, borrar o reordenar un registro rompe la cadena y lo detecta `admin audit-verify`.
+
+**Rol de MongoDB de la API (mínimo privilegio, RF-01).** `readWrite` incluye `update` y `remove` sobre toda la base, así que no sirve para esta colección. El usuario de la API recibe un rol propio que lista las colecciones explícitamente: `insert` y `find` en `audit_log`, y lo que daba `readWrite` en las demás. Lo crea `@devops-mcp` con el usuario `root` (contraseña por variable de entorno, nunca en la línea de comandos); sustituir `<db>` por la base:
+
+```js
+db.getSiblingDB("<db>").createRole({
+  role: "vaivenAppAudit",
+  privileges: [
+    { resource: { db: "<db>", collection: "audit_log" }, actions: ["insert", "find"] },
+    // Una entrada por cada una de las demás colecciones de la base
+    // (users, refresh_tokens, items, bookings, ...; `admin indexes` lista las colecciones):
+    // actions: ["find","insert","update","remove","createIndex","createCollection"]
+  ],
+  roles: []
+})
+db.getSiblingDB("<db>").updateUser("vaiven_app", { roles: [ { role: "vaivenAppAudit", db: "<db>" } ] })
+```
+
+Con ese rol el usuario de la API **no puede** crear la colección, el validador ni los índices de `audit_log`. Eso lo hace un usuario `dbAdmin`, una vez por entorno y **antes** de desplegar la versión que audita:
+
+```bash
+go run ./cmd/admin audit-provision   # $jsonSchema estricto (sin null, sin campos extra) e índices únicos audit_seq_unique y audit_prev_hash_unique; idempotente
+```
+
+Sin aprovisionar, **cada acción auditada falla con 503** (fallo cerrado): nunca hay una acción sin registro. Las pruebas de integración con MongoDB real y autenticación (`repository_integration_test.go`, `guard_integration_test.go`) comprueban que ese rol no puede actualizar ni borrar, que el validador rechaza lo que no es una entrada, que la acción y su entrada van en una transacción (con rollback y con fallo cerrado) y que veinte acciones simultáneas dejan la cadena sin huecos ni duplicados.
+
+**Retención (RF-07).** 12 meses como mínimo, la misma que la baja de cuenta (spec 021, D-4). `audit_log` **no tiene índice TTL ni purga automática**. La baja de una cuenta no toca la bitácora: sus registros solo guardan identificadores seudónimos de 24 hexadecimales (nunca correo, teléfono, IP completa ni texto libre), así que no hay nada personal que borrar y la cadena sigue verificando.
+
+**Verificación.** `go run ./cmd/admin audit-verify` (solo lectura; el rol `read` basta) recorre la cadena y sale con 0, 1 (manipulación; imprime solo `seq`, identificador y tipo de ruptura) o 2 (error). `--export-head` imprime `total hash` para anclar la cabeza fuera de la base; `--head <hash>` comprueba que ese hash aún está en la cadena y detecta así el borrado de la cola. Procedimiento en `docs/seguridad/respuesta-incidentes.md`.

@@ -26,6 +26,9 @@ const (
 	AccountChangePassword Action = "account.password.change"
 	AccountChangeMFA      Action = "account.mfa.change"
 	AccountDelete         Action = "account.delete"
+	// Eventos de seguridad críticos (spec 020, Fase 2).
+	AdminLogin   Action = "auth.admin_login"   // inicio de sesión de un administrador
+	RefreshReuse Action = "auth.refresh_reuse" // reutilización de un refresh token
 )
 
 // Outcome es el resultado de la acción auditada.
@@ -73,7 +76,8 @@ func (e Entry) Validate() error {
 	switch e.Action {
 	case AdminAddIncidentNote, AdminResolveReport, AdminAccessData, SanctionApply,
 		SanctionLift, IncidentClose, PaymentReport, PaymentConfirm,
-		AccountChangeEmail, AccountChangePassword, AccountChangeMFA, AccountDelete:
+		AccountChangeEmail, AccountChangePassword, AccountChangeMFA, AccountDelete,
+		AdminLogin, RefreshReuse:
 	default:
 		return errors.New("acción de auditoría inválida")
 	}
