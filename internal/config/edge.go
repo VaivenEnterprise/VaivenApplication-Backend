@@ -6,12 +6,12 @@ import (
 )
 
 // Edge configura lo que depende de cómo llega el tráfico a la API (spec 018,
-// propuesta no aprobada; C-08 y prototipo de balanceo). Por omisión todo queda
-// como hoy: sin compresión y sin confiar en ningún proxy.
+// C-08 aprobada y prototipo de balanceo). Por omisión comprime (gzip, sin las
+// rutas de autenticación) y no confía en ningún proxy.
 type Edge struct {
 	// CompressionEnabled activa gzip en las respuestas elegibles
-	// (HTTP_COMPRESSION_ENABLED). Antes de encenderlo en un entorno real hay
-	// que coordinar con la app móvil (spec 018, T014).
+	// (HTTP_COMPRESSION_ENABLED, true por omisión en todos los entornos;
+	// false la apaga). Excluye /auth y demás rutas con secretos (BREACH).
 	CompressionEnabled bool
 	// TrustedProxies son las redes (CIDR) de los proxies cuyo
 	// X-Forwarded-For se acepta (TRUSTED_PROXIES). Vacío: la IP del cliente
@@ -44,7 +44,7 @@ const DefaultGlobalRateLimitPerMin = 120
 
 func loadEdge(r *reader, appEnv string) Edge {
 	e := Edge{
-		CompressionEnabled:    r.boolean("HTTP_COMPRESSION_ENABLED", false),
+		CompressionEnabled:    r.boolean("HTTP_COMPRESSION_ENABLED", true),
 		GlobalRateLimitPerMin: r.positiveInt("RATE_LIMIT_GLOBAL_PER_MIN", DefaultGlobalRateLimitPerMin),
 	}
 	if e.GlobalRateLimitPerMin != DefaultGlobalRateLimitPerMin && appEnv != EnvDevelopment && appEnv != EnvTest {

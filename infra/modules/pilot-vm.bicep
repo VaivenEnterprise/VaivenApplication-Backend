@@ -15,12 +15,18 @@ param sshPublicKey string
 @description('TrustedLaunch por defecto. Las SKU Ampere B*ps_v2 no lo admiten (TrustedLaunchDisabled): ahí se usa Standard (sin securityProfile).')
 param securityType 'TrustedLaunch' | 'Standard' = 'TrustedLaunch'
 
+@description('Identidad administrada asignada por el sistema (spec 024: lectura de Key Vault). Apagada por omisión: el piloto no cambia.')
+param systemAssignedIdentity bool = false
+
 // El disco administrado se crea de la imagen aprobada y se elimina junto con la VM
 // solo cuando se apruebe la operación de limpieza. No se clonan discos existentes.
 resource pilotVm 'Microsoft.Compute/virtualMachines@2024-03-01' = {
   name: '${namePrefix}-vm'
   location: location
   tags: tags
+  identity: systemAssignedIdentity ? {
+    type: 'SystemAssigned'
+  } : null
   properties: {
     hardwareProfile: {
       vmSize: vmSize
@@ -77,3 +83,5 @@ resource pilotVm 'Microsoft.Compute/virtualMachines@2024-03-01' = {
     } : null
   }
 }
+
+output principalId string = systemAssignedIdentity ? pilotVm.identity.principalId : ''
