@@ -20,7 +20,7 @@ type auditProvisioner func(ctx context.Context, cfg config.Config) error
 // mongoAuditProvision es el auditProvisioner real: exige un usuario dbAdmin
 // (collMod y createIndexes); el usuario de la API no puede hacerlo.
 func mongoAuditProvision(ctx context.Context, cfg config.Config) error {
-	mc, err := mongodb.Connect(ctx, cfg.MongoURI, cfg.MongoConnectTimeout)
+	mc, err := mongodb.Connect(ctx, cfg.MongoURI, cfg.MongoConnectTimeout, mongodb.WithTLSCAFile(cfg.MongoTLSCAFile))
 	if err != nil {
 		return fmt.Errorf("conectar a MongoDB: %w", err)
 	}

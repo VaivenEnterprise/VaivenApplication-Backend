@@ -29,7 +29,7 @@ type auditFactory func(ctx context.Context, cfg config.Config) (r audit.Reader, 
 
 // mongoAudit es la auditFactory real: solo lee (rol read basta).
 func mongoAudit(ctx context.Context, cfg config.Config) (audit.Reader, func(), error) {
-	mc, err := mongodb.Connect(ctx, cfg.MongoURI, cfg.MongoConnectTimeout)
+	mc, err := mongodb.Connect(ctx, cfg.MongoURI, cfg.MongoConnectTimeout, mongodb.WithTLSCAFile(cfg.MongoTLSCAFile))
 	if err != nil {
 		return nil, nil, fmt.Errorf("conectar a MongoDB: %w", err)
 	}
