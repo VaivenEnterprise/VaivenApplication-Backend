@@ -15,3 +15,14 @@ description = "URL de Cloudinary con API key y API secret"
 regex = '''cloudinary://([A-Za-z0-9_-]{4,}):([A-Za-z0-9_-]{4,})@[A-Za-z0-9_-]+'''
 secretGroup = 2
 keywords = ["cloudinary://"]
+
+# Identificadores de roles integrados de Azure: son GUID públicos y fijos,
+# iguales en todas las suscripciones (documentados por Microsoft); no son
+# secretos. Key Vault Secrets User y Key Vault Secrets Officer (spec 024).
+[[allowlists]]
+description = "GUID públicos de roles integrados de Azure"
+regexTarget = "match"
+regexes = [
+  '''4633458b-17de-408a-b874-0445c86b69e6''',
+  '''b86a8fe4-44ce-4948-aee5-eccb2c155cd7''',
+]
