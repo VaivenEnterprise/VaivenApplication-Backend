@@ -42,6 +42,7 @@ type userDoc struct {
 	DeactivatedAt        *time.Time    `bson:"deactivatedAt,omitempty"`
 	EmailVerifiedAt      *time.Time    `bson:"emailVerifiedAt,omitempty"`
 	CredentialGeneration int64         `bson:"credentialGeneration,omitempty"`
+	MFA                  *mfaDoc       `bson:"mfa,omitempty"`
 }
 
 func toDoc(u domain.User) (userDoc, error) {
@@ -92,6 +93,7 @@ func (d userDoc) toDomain() domain.User {
 		DeactivatedAt:        utcPtr(d.DeactivatedAt),
 		EmailVerifiedAt:      utcPtr(d.EmailVerifiedAt),
 		CredentialGeneration: d.CredentialGeneration,
+		MFA:                  d.MFA.toDomain(),
 	}
 }
 
@@ -335,6 +337,8 @@ func (r *UserRepo) Deactivate(ctx context.Context, id, anonymizedEmail string, n
 				{Key: "passwordHash", Value: ""}, {Key: "phone", Value: ""}, {Key: "suspendedUntil", Value: ""},
 				{Key: "role", Value: ""}, {Key: "ratingSum", Value: ""}, {Key: "ratingCount", Value: ""},
 				{Key: "emailVerifiedAt", Value: ""}, {Key: "credentialGeneration", Value: ""},
+				// Todo el material del segundo factor se borra con la cuenta (spec 019).
+				{Key: "mfa", Value: ""},
 			}},
 			{Key: "$inc", Value: bson.D{{Key: "version", Value: 1}}},
 		})
