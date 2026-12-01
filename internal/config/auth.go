@@ -11,6 +11,9 @@ const minJWTSecretLen = 32
 // minMFAKeyLen es la longitud mínima de MFA_ENCRYPTION_KEY (spec 019, RF-02).
 const minMFAKeyLen = 32
 
+// minPIIKeyLen es la longitud mínima de PII_ENCRYPTION_KEY (spec 024, T031).
+const minPIIKeyLen = 32
+
 // Auth es la configuración de la autenticación (spec 003, plan §5).
 type Auth struct {
 	// AccessSecret firma los tokens de acceso (HS256). Obligatorio salvo en test.
@@ -39,6 +42,19 @@ type Auth struct {
 	MFARequiredForAdmin bool
 	// MFAAttemptsPerAccount son los intentos de código por cuenta cada 15 min.
 	MFAAttemptsPerAccount int
+
+	// Cifrado por campo de datos personales (spec 024, T031).
+	// PIIEncryptionEnabled activa el cifrado de escritura del teléfono. Con
+	// ella en false la API sigue leyendo lo ya cifrado (si hay llave) y escribe
+	// en claro, para poder desplegar el código antes de crear la llave.
+	PIIEncryptionEnabled bool
+	// PIIEncryptionKey cifra los datos personales en reposo (AES-256-GCM).
+	// Distinta de JWT_ACCESS_SECRET y de MFA_ENCRYPTION_KEY. Obligatoria con
+	// PIIEncryptionEnabled en true.
+	PIIEncryptionKey Secret
+	// PIIEncryptionKeyPrevious es la llave anterior durante una rotación: solo
+	// descifra.
+	PIIEncryptionKeyPrevious Secret
 }
 
 // MFAEnabled indica si el segundo factor está disponible en este entorno.
@@ -64,6 +80,7 @@ func loadAuth(r *reader, appEnv string) Auth {
 	}
 	a.AccessSecret = Secret(secret)
 	loadMFA(r, appEnv, &a)
+	loadPII(r, &a)
 	return a
 }
 
@@ -91,6 +108,35 @@ func loadMFA(r *reader, appEnv string, a *Auth) {
 			r.fail("MFA_ENCRYPTION_KEY_PREVIOUS", "debe tener al menos 32 bytes")
 		case prev == key:
 			r.fail("MFA_ENCRYPTION_KEY_PREVIOUS", "debe ser distinta de MFA_ENCRYPTION_KEY")
+		}
+	}
+}
+
+// loadPII lee la configuración del cifrado por campo (spec 024, T031). Las
+// llaves nunca aparecen en los mensajes de error.
+func loadPII(r *reader, a *Auth) {
+	a.PIIEncryptionEnabled = r.boolean("PII_ENCRYPTION_ENABLED", false)
+	key := r.text("PII_ENCRYPTION_KEY", "")
+	prev := r.text("PII_ENCRYPTION_KEY_PREVIOUS", "")
+	a.PIIEncryptionKey, a.PIIEncryptionKeyPrevious = Secret(key), Secret(prev)
+	switch {
+	case key == "" && a.PIIEncryptionEnabled:
+		r.fail("PII_ENCRYPTION_KEY", "obligatoria con PII_ENCRYPTION_ENABLED=true")
+	case key != "" && len(key) < minPIIKeyLen:
+		r.fail("PII_ENCRYPTION_KEY", "debe tener al menos 32 bytes")
+	case key != "" && key == a.AccessSecret.Reveal():
+		r.fail("PII_ENCRYPTION_KEY", "debe ser distinta de JWT_ACCESS_SECRET")
+	case key != "" && key == a.MFAEncryptionKey.Reveal():
+		r.fail("PII_ENCRYPTION_KEY", "debe ser distinta de MFA_ENCRYPTION_KEY")
+	}
+	if prev != "" {
+		switch {
+		case key == "":
+			r.fail("PII_ENCRYPTION_KEY_PREVIOUS", "requiere PII_ENCRYPTION_KEY")
+		case len(prev) < minPIIKeyLen:
+			r.fail("PII_ENCRYPTION_KEY_PREVIOUS", "debe tener al menos 32 bytes")
+		case prev == key:
+			r.fail("PII_ENCRYPTION_KEY_PREVIOUS", "debe ser distinta de PII_ENCRYPTION_KEY")
 		}
 	}
 }

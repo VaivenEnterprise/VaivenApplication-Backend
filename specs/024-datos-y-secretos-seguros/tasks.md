@@ -118,6 +118,13 @@
   - Agente · `devops-mcp`, con aprobación por llamada. Dependencia · PR fusionado y aprobación humana.
   - Aceptación · CA-12 y el costo del primer mes leído en Cost Management.
 
+## Cifrado por campo (adenda a la fase 2)
+
+- [x] **T031** Cifrar `users.phone` en reposo con AES-256-GCM (costo cero)
+  - Archivos · `internal/platform/security/piicrypto.go`, `internal/config/auth.go`, `internal/auth/adapter/mongo/{pii_phone.go,user_repo.go}`, `cmd/admin/{encrypt_pii.go,main.go}`, `cmd/api/main.go`, `.env.example`, `docs/seguridad/cifrado-por-campo.md`.
+  - Agente · `dev-go` + `modelador-mongo` + `qa-go`. Dependencia · spec 021 (sin `null`), spec 019 (patrón del cifrador).
+  - Aceptación · el documento de MongoDB no contiene el teléfono en claro; `/me` y `/users/{id}` devuelven lo mismo; `PII_ENCRYPTION_KEY` propia con rotación; AAD por cuenta y campo; lectura tolerante del texto en claro heredado; `admin encrypt-pii` con dry-run por omisión, `--apply --backup-ref`, idempotente y solo conteos; la baja sigue haciendo `$unset`. Despliegue por pasos en `docs/seguridad/cifrado-por-campo.md` (pendiente de ejecutar en staging por `devops-mcp`).
+
 ## Fase 4 (fuera de esta spec)
 
 - [ ] **F4-01** JWT ES256 con `kid`, rotación sin corte y clave en Key Vault (BE-A con `devops-mcp`). Requiere spec o enmienda propias.

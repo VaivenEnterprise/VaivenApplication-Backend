@@ -7,6 +7,7 @@
 //	go run ./cmd/admin verify-no-nulls
 //	go run ./cmd/admin migrate-remove-nulls [--apply --backup-ref REF]
 //	go run ./cmd/admin resume-deletions
+//	go run ./cmd/admin encrypt-pii [--apply --backup-ref REF [--yes-production]]
 //	go run ./cmd/admin audit-provision
 //	go run ./cmd/admin audit-verify [--head HASH] [--export-head]
 //	go run ./cmd/admin enforce-validators [--apply [--yes-production]] [--tolerant]
@@ -52,6 +53,13 @@ subcomandos:
                    null y se niega si hay; con APP_ENV=production exige
                    --yes-production; --tolerant vuelve al modo tolerante; sale con
                    0, 1 (hay null o falta dbAdmin) o 2 (error)
+  encrypt-pii [--apply --backup-ref REF [--yes-production]]
+                   cifra con PII_ENCRYPTION_KEY los teléfonos en claro de users
+                   y re-cifra los de la llave anterior (rotación); por omisión
+                   es dry-run; --apply exige --backup-ref y, con
+                   APP_ENV=production, --yes-production; idempotente; imprime
+                   solo conteos; sale con 0, 1 (hay teléfonos ilegibles, no se
+                   tocan) o 2 (error)
   resume-deletions reanuda las bajas de cuenta interrumpidas: ejecuta los jobs
                    vencidos de la bandeja de salida, repite la revocación de
                    acceso en Redis y quita deletionPending cuando no queda
@@ -102,7 +110,7 @@ func run(args []string, stdout, stderr io.Writer, load func() (config.Config, er
 	deps := resolveExtras(extras)
 	// Solo seed, smoke, eval-recommendations, seed-interactions y migrate-remove-nulls aceptan
 	// opciones; los demás, ningún argumento extra.
-	withOptions := map[string]bool{"seed": true, "smoke": true, "eval-recommendations": true, "seed-interactions": true, "migrate-remove-nulls": true, "enforce-validators": true, "audit-verify": true}
+	withOptions := map[string]bool{"seed": true, "smoke": true, "eval-recommendations": true, "seed-interactions": true, "migrate-remove-nulls": true, "encrypt-pii": true, "enforce-validators": true, "audit-verify": true}
 	if len(args) == 0 || (len(args) > 1 && !withOptions[args[0]]) {
 		_, _ = fmt.Fprint(stderr, usage)
 		return 2
@@ -178,6 +186,8 @@ func run(args []string, stdout, stderr io.Writer, load func() (config.Config, er
 		return runVerifyNulls(stdout, stderr, cfg, deps.nulls)
 	case "migrate-remove-nulls":
 		return runMigrateNulls(args[1:], stdout, stderr, load, deps.migrate)
+	case "encrypt-pii":
+		return runEncryptPII(args[1:], stdout, stderr, load, deps.pii)
 	case "enforce-validators":
 		return runEnforceValidators(args[1:], stdout, stderr, load, deps.enforce)
 	case "audit-provision":
@@ -200,6 +210,7 @@ type extraDeps struct {
 	migrate migrateFactory
 	resume  resumeFactory
 	enforce enforceFactory
+	pii     piiFactory
 	audit   auditFactory
 	// auditProvision crea el validador y los índices de audit_log.
 	auditProvision auditProvisioner
@@ -221,6 +232,9 @@ func resolveExtras(extras []extraDeps) extraDeps {
 	}
 	if d.enforce == nil {
 		d.enforce = mongoEnforce
+	}
+	if d.pii == nil {
+		d.pii = mongoPII
 	}
 	if d.audit == nil {
 		d.audit = mongoAudit
