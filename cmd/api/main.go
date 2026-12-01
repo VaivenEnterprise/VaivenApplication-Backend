@@ -136,7 +136,10 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	mc, err := mongodb.Connect(ctx, cfg.MongoURI, cfg.MongoConnectTimeout)
+	if cfg.DataTLSAllowPlaintext {
+		log.Warn("DATA_TLS_ALLOW_PLAINTEXT activo: MongoDB o Redis sin TLS; es temporal (spec 024)")
+	}
+	mc, err := mongodb.Connect(ctx, cfg.MongoURI, cfg.MongoConnectTimeout, mongodb.WithTLSCAFile(cfg.MongoTLSCAFile))
 	if err != nil {
 		return fmt.Errorf("no se pudo conectar a MongoDB: %w", err)
 	}
@@ -224,7 +227,7 @@ func run() error {
 	// que todas las réplicas la vean; sin Redis (solo en local), en memoria.
 	var revocations revocation.Store = redis.NewMemoryRevocations()
 	if cfg.Redis.Enabled() {
-		rc, err := redis.NewClient(cfg.Redis.URL.Reveal(), cfg.AppEnv)
+		rc, err := redis.NewClient(cfg.Redis.URL.Reveal(), cfg.AppEnv, redis.WithTLSCAFile(cfg.Redis.TLSCAFile))
 		if err != nil {
 			return fmt.Errorf("no se pudo configurar Redis: %w", err)
 		}
