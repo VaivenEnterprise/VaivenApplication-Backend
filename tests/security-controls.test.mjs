@@ -111,6 +111,21 @@ test('C-10: el escaneo de la VM se evalúa por conteos', () => {
   assert.throws(() => fromScan('ALERT_COUNTS {"error":"no existe el contenedor de la API"}'));
 });
 
+test('C-10: una lectura fallida de Docker invalida el escaneo', () => {
+  const result = spawnSync('bash', ['-c', [
+    'docker() {',
+    '  case "$1" in',
+    '    inspect) [[ "$2" != -f ]] || echo 0 ;;',
+    '    logs) echo "detalle-privado" >&2; return 1 ;;',
+    '  esac',
+    '}',
+    'source scripts/alert-scan.sh staging',
+  ].join('\n')], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stdout + result.stderr, /detalle-privado/);
+  assert.throws(() => fromScan(result.stdout), /no se pudieron leer los registros/);
+});
+
 test('C-10: cada alerta sintética se dispara y el cuerpo no lleva datos sensibles', () => {
   for (const id of Object.keys(SYNTHETIC)) {
     const alerts = synthetic(id);

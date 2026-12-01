@@ -7,8 +7,11 @@ on:
       - 'infra/**'
       - '.github/workflows/iac.yml'
       - 'scripts/verify-iac.mjs'
+      - 'scripts/psrule-iac.ps1'
+      - 'ps-rule.yaml'
       - 'scripts/verify-pilot-iac.mjs'
       - 'scripts/verify-ha-iac.mjs'
+      - 'scripts/verify-security-free.mjs'
       - 'docs/infra.md'
       - 'docs/migracion-cuenta-nueva.md'
 
@@ -71,9 +74,20 @@ jobs:
             VAIVEN_SSH_PUBLIC_KEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA ci' \
             bicep build-params infra/params/ha.bicepparam --no-restore --outfile "$output/ha-params.json"
           node scripts/verify-ha-iac.mjs "$output/ha.json" "$output/ha-params.json"
+          # Defender for Cloud solo en el plan gratuito (spec 024, fase 3; ámbito de suscripción).
+          bicep lint infra/security-free.bicep --no-restore --diagnostics-format sarif > "$output/security-free-lint.sarif" 2>&1
+          node -e 'const lint=JSON.parse(require("fs").readFileSync(process.argv[1])); process.exitCode = lint.runs.some(r => r.results?.length) ? 1 : 0;' "$output/security-free-lint.sarif"
+          bicep build infra/security-free.bicep --no-restore --outfile "$output/security-free.json"
+          node scripts/verify-security-free.mjs "$output/security-free.json"
+      # SPEC-20 T052: PSRule for Azure (gratuito, modulo fijado en 1.47.0). Falla
+      # con reglas de nivel Error del pilar Security; riesgos aceptados en
+      # ps-rule.yaml (docs/seguridad/iac-riesgos-aceptados.md).
+      - name: PSRule for Azure (security gate)
+        shell: pwsh
+        run: ./scripts/psrule-iac.ps1 -ModuleVersion 1.47.0
       - name: Scan IaC source for secrets
         run: |
-          gitleaks dir --redact --no-banner infra
+          gitleaks dir --redact --no-banner --config .gitleaks.toml --gitleaks-ignore-path .gitleaksignore infra
           gitleaks dir --redact --no-banner .github/workflows/iac.yml
       - name: Publish local validation diagnostics
         if: always()

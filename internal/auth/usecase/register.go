@@ -63,7 +63,7 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (AuthResult, e
 		return AuthResult{}, fmt.Errorf("auth: registro: %w", err)
 	}
 
-	tokens, err := s.issueSession(ctx, u, "")
+	tokens, err := s.issueSession(ctx, u, "", false)
 	if err != nil {
 		return AuthResult{}, err
 	}

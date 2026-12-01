@@ -35,7 +35,7 @@ import (
 // Los avisos van a notify.Noop: los datos de demostración no generan avisos
 // ni push.
 func mongoSeedDeps(ctx context.Context, cfg config.Config, local bool) (seedDeps, error) {
-	mc, err := mongodb.Connect(ctx, cfg.MongoURI, cfg.MongoConnectTimeout)
+	mc, err := mongodb.Connect(ctx, cfg.MongoURI, cfg.MongoConnectTimeout, mongodb.WithTLSCAFile(cfg.MongoTLSCAFile))
 	if err != nil {
 		return seedDeps{}, fmt.Errorf("conectar a MongoDB: %w", err)
 	}
@@ -82,7 +82,7 @@ func seedDepsOn(ctx context.Context, cfg config.Config, db *drv.Database, imgs i
 	if err != nil {
 		return seedDeps{}, err
 	}
-	jwt, err := security.NewJWT(cfg.Auth.AccessSecret.Reveal(), cfg.Auth.AccessTTL)
+	jwt, err := security.NewJWTWithKeys(cfg.Auth.JWTKeys(), cfg.Auth.AccessTTL)
 	if err != nil {
 		return seedDeps{}, fmt.Errorf("configurar JWT: %w", err)
 	}

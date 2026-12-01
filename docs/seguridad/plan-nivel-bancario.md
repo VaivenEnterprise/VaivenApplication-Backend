@@ -26,7 +26,7 @@ Casi todo lo de nivel bancario **cuesta dinero mensual**. Hoy la cuenta es la gr
 | # | Práctica (lista de 24) | Hoy | Qué falta | Fase |
 |---|---|---|---|---|
 | 11 | Bóveda de secretos | 0,5 | Key Vault con identidad administrada; fuera los `.env` con secretos en la VM | B |
-| 14 | MFA | 0 | TOTP, códigos de recuperación y *step-up* en operaciones sensibles | A |
+| 14 | MFA | 0,5 | TOTP y códigos de recuperación ya implementados para administración (spec 019, Fase 1, `mfa-administracion.md`); falta activarlo en los entornos y el *step-up* en operaciones sensibles | A |
 | 16 | Cabeceras, TLS y HSTS | 0,5 | HSTS en producción (y preload con dominio propio) | B / D |
 | 17 | Eventos y alertas | 0,5 | Recepción confirmada, suplente, guardia y simulacros | A |
 | 18 | Observabilidad | 0,5 | Registros centralizados (Log Analytics), tableros y reglas de alerta | C |
@@ -62,7 +62,7 @@ Dueño sugerido: **BE-A** (auth, spec 003) con móvil. Requiere contrato nuevo (
 
 | Práctica | Diseño | Aceptación |
 |---|---|---|
-| **JWT asimétrico con `kid`** | Pasar de HS256 (secreto compartido) a **ES256** con `kid`. La llave privada vive en Key Vault; la pública se publica en un JWKS interno. Rotación cada 90 días sin corte: dos llaves válidas durante el traslape | Token con `kid` desconocido → 401; rotación en staging sin sesiones caídas |
+| **JWT asimétrico con `kid`** | Pasar de HS256 (secreto compartido) a **ES256** con `kid`. La llave privada vive en Key Vault; la pública se publica en un JWKS interno. Rotación cada 90 días sin corte: dos llaves válidas durante el traslape | Token con `kid` desconocido → 401; rotación en staging sin sesiones caídas. **Estado (spec 024, fase 4):** ES256 con `kid`, `JWT_VERIFY_KEYS` y `admin jwt-keygen` implementados y probados en local; sin endpoint JWKS (ningún cliente verifica). Despliegue en staging pendiente: [`rotacion-jwt-es256.md`](rotacion-jwt-es256.md) |
 | **Inventario criptográfico** | Tabla de algoritmos, llaves, dueño, ubicación y fecha de rotación | Revisado cada trimestre |
 | **TLS** | TLS 1.2 como mínimo con suites AEAD; 1.3 preferido. HSTS en producción `max-age=31536000; includeSubDomains`, y *preload* con dominio propio | SSL Labs: **A+** |
 
@@ -106,7 +106,7 @@ Dueño sugerido: **BE-A** (auth, spec 003) con móvil. Requiere contrato nuevo (
 |---|---|---|
 | **Registros centralizados** | Azure Monitor Agent → **Log Analytics** (los primeros 5 GB al mes son gratuitos; retención de 90 días). Solo los registros estructurados ya saneados | Consulta KQL de los eventos `auth.*` de las dos réplicas |
 | **Reglas de alerta** | Las 6 alertas de la spec 018 pasan a reglas de Log Analytics: login fallido en masa, reutilización de refresh, 403 en ráfaga, 5xx y revocación caída. Se suma «inicio de sesión de admin» | Simulacro: aviso en ≤ 5 min |
-| **Bitácora de auditoría inmutable** | Colección `audit_log` de solo anexar, con **cadena de hash** (cada registro lleva el hash del anterior) para las acciones de admin, sanciones, pagos, cambios de cuenta y accesos a datos personales. Copia diaria al almacenamiento WORM | Alterar un registro rompe la verificación de la cadena |
+| **Bitácora de auditoría inmutable** (implementada en la spec 020 Fase 2, 2026-11-29: `audit_log` + `admin audit-verify`; la copia WORM sigue pendiente) | Colección `audit_log` de solo anexar, con **cadena de hash** (cada registro lleva el hash del anterior) para las acciones de admin, sanciones, pagos, cambios de cuenta y accesos a datos personales. Copia diaria al almacenamiento WORM | Alterar un registro rompe la verificación de la cadena |
 | **Guardia** | Titular `JosephYanez27` más un **suplente**; recepción confirmada; simulacro de mesa cada trimestre | Acta del simulacro |
 | **Defender for Cloud** | CSPM básico (gratuito): **puntuación segura** como métrica del entorno de Azure | Puntuación ≥ 90 % |
 

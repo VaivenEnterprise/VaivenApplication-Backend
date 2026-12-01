@@ -5,3 +5,16 @@
 ac1b588358d85e25e540f4f4d8969f70bc2428d7:internal/platform/cloudinary/ping_test.go:generic-api-key:14
 6fe4bc57b8847b84335b0432618d0c26b249b306:internal/images/adapter/cloudinary/admin_client_test.go:generic-api-key:67
 internal/images/adapter/cloudinary/admin_client_test.go:generic-api-key:67
+# Ejemplo de mfaToken del contrato (marcador, no un secreto); ya se reemplazó en la rama.
+
+# Spec 024 (Key Vault): valores de prueba inventados en tests/kv/kv.test.mjs
+# (nombres de secretos y un valor ficticio para comprobar que no se imprime).
+a09bc1235a39ca57c2e2ab5044ab153abc6d22a8:tests/kv/kv.test.mjs:generic-api-key:86
+a09bc1235a39ca57c2e2ab5044ab153abc6d22a8:tests/kv/kv.test.mjs:generic-api-key:192
+tests/kv/kv.test.mjs:generic-api-key:86
+tests/kv/kv.test.mjs:generic-api-key:192
+
+# Spec 019 (MFA): ejemplo de `mfaToken` en el contrato embebido (valor de
+# documentación, no un token emitido). La rama de MFA cambiará el ejemplo por
+# un marcador de baja entropía; mientras, se ignora esta huella histórica.
+ef92bd9e31d0c9a833da4055cff15ee20d31b43b:internal/adapter/http/docs/openapi.yaml:generic-api-key:318

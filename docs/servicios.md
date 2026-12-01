@@ -139,6 +139,14 @@ La API crea `users` y `refresh_tokens` con su validador cuando no existen. En un
 
 `moderate` no revalida documentos antiguos que no cumplan; los nuevos y las actualizaciones de documentos válidos sí se validan.
 
+### Bitácora de auditoría de solo anexar (SPEC-020 T009)
+
+`audit_log` tiene un validador estricto e índices únicos de `seq` y `prevHash`. La operación `Provision` del adaptador de auditoría se reserva para una identidad de aprovisionamiento. Los registros incluyen dos marcas técnicas, `createdAt` y `updatedAt`, iguales a `at` porque los registros son inmutables para la API.
+
+Antes de conectar la bitácora a staging, DevOps debe instalar el esquema y conceder al usuario de la API únicamente `find` e `insert` sobre `audit_log`. Los permisos de MongoDB se acumulan entre roles. Retirar del usuario los roles amplios heredados sobre esa base, como `readWrite`, y preservar con permisos explícitos por colección el acceso necesario a los módulos existentes. Verificar los privilegios efectivos con el mismo usuario de la API: puede leer y anexar, y MongoDB rechaza modificaciones y eliminaciones con el código 13. Probar las operaciones normales de las demás colecciones antes de habilitar el cableado. La prueba local crea un usuario aislado con la política de solo anexar y usa dos clientes concurrentes.
+
+El repositorio reintenta hasta cinco veces una carrera de inserción fuera de una sesión de MongoDB. Dentro de una transacción, el llamador debe poder repetir toda la transacción ante una clave duplicada. Los correladores que se registren deben generarse en el servidor o proceder de una fuente de confianza.
+
 ## 10. Correo transaccional de cuenta (spec 023)
 
 La API inicia con `SMTP_ENABLED=false`. Para probar el envío real en staging, `devops-mcp` configura un relay SMTP aprobado con autenticación SASL PLAIN sobre TLS y un remitente autorizado. Azure admite la salida SMTP autenticada por TCP 587. [Conectividad SMTP saliente en Azure](https://learn.microsoft.com/es-es/troubleshoot/azure/virtual-network/troubleshoot-outbound-smtp-connectivity).
@@ -162,3 +170,35 @@ Para detener el correo, volver a `SMTP_ENABLED=false` y recrear la API. Rotar `S
 Los JWT y tokens de actualización anteriores a este despliegue se interpretan como generación de credenciales cero y siguen sujetos a sus reglas de caducidad y revocación. Al restablecer una contraseña, MongoDB incrementa la generación de esa cuenta y elimina sus tokens de actualización anteriores. La API sigue comprobando la generación aunque se desactive el envío.
 
 Durante un incidente de correo, desactivar el envío con la versión de la API que comprueba generaciones. Revertir a una versión anterior a la 023 requiere revisar primero la revocación de las sesiones emitidas antes de los restablecimientos.
+
+## 11. Bitácora de auditoría inmutable `audit_log` (spec 020, Fase 2)
+
+La colección `audit_log` es de **solo anexar**: la API inserta y lee; nunca actualiza ni borra. Cada registro lleva `seq`, `prevHash` y `hash` (SHA-256 encadenado); alterar, borrar o reordenar un registro rompe la cadena y lo detecta `admin audit-verify`.
+
+**Rol de MongoDB de la API (mínimo privilegio, RF-01).** `readWrite` incluye `update` y `remove` sobre toda la base, así que no sirve para esta colección. El usuario de la API recibe un rol propio que lista las colecciones explícitamente: `insert` y `find` en `audit_log`, y lo que daba `readWrite` en las demás. Lo crea `@devops-mcp` con el usuario `root` (contraseña por variable de entorno, nunca en la línea de comandos); sustituir `<db>` por la base:
+
+```js
+db.getSiblingDB("<db>").createRole({
+  role: "vaivenAppAudit",
+  privileges: [
+    { resource: { db: "<db>", collection: "audit_log" }, actions: ["insert", "find"] },
+    // Una entrada por cada una de las demás colecciones de la base
+    // (users, refresh_tokens, items, bookings, ...; `admin indexes` lista las colecciones):
+    // actions: ["find","insert","update","remove","createIndex","createCollection"]
+  ],
+  roles: []
+})
+db.getSiblingDB("<db>").updateUser("vaiven_app", { roles: [ { role: "vaivenAppAudit", db: "<db>" } ] })
+```
+
+Con ese rol el usuario de la API **no puede** crear la colección, el validador ni los índices de `audit_log`. Eso lo hace un usuario `dbAdmin`, una vez por entorno y **antes** de desplegar la versión que audita:
+
+```bash
+go run ./cmd/admin audit-provision   # $jsonSchema estricto (sin null, sin campos extra) e índices únicos audit_seq_unique y audit_prev_hash_unique; idempotente
+```
+
+Sin aprovisionar, **cada acción auditada falla con 503** (fallo cerrado): nunca hay una acción sin registro. Las pruebas de integración con MongoDB real y autenticación (`repository_integration_test.go`, `guard_integration_test.go`) comprueban que ese rol no puede actualizar ni borrar, que el validador rechaza lo que no es una entrada, que la acción y su entrada van en una transacción (con rollback y con fallo cerrado) y que veinte acciones simultáneas dejan la cadena sin huecos ni duplicados.
+
+**Retención (RF-07).** 12 meses como mínimo, la misma que la baja de cuenta (spec 021, D-4). `audit_log` **no tiene índice TTL ni purga automática**. La baja de una cuenta no toca la bitácora: sus registros solo guardan identificadores seudónimos de 24 hexadecimales (nunca correo, teléfono, IP completa ni texto libre), así que no hay nada personal que borrar y la cadena sigue verificando.
+
+**Verificación.** `go run ./cmd/admin audit-verify` (solo lectura; el rol `read` basta) recorre la cadena y sale con 0, 1 (manipulación; imprime solo `seq`, identificador y tipo de ruptura) o 2 (error). `--export-head` imprime `total hash` para anclar la cabeza fuera de la base; `--head <hash>` comprueba que ese hash aún está en la cadena y detecta así el borrado de la cola. Procedimiento en `docs/seguridad/respuesta-incidentes.md`.

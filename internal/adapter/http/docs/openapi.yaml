@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: VAIVÉN API
-  version: 0.12.0
+  version: 0.13.0
   summary: API REST del backend de VAIVÉN (préstamo y renta de objetos en México).
   description: |
     Contrato de la spec 002 (arquitectura base): endpoints de infraestructura y
@@ -24,10 +24,8 @@ info:
     - Autenticación (spec 003): `Authorization: Bearer <accessToken>` (JWT de
       15 min). Las rutas sin autenticación declaran `security: []`.
 servers:
-  - url: https://vaiven-staging.westus2.cloudapp.azure.com:8443
-    description: Staging (Azure)
-  - url: http://localhost:8080
-    description: Desarrollo local
+  - url: /
+    description: Mismo origen que sirve el contrato
 security:
   - bearerAuth: []
 tags:
@@ -232,6 +230,14 @@ paths:
         una cuenta dada de baja responde 401 con un mensaje genérico que no revela
         si el correo existe. Límites: 10 peticiones por minuto por IP (RF-07) y
         20 intentos por cuenta cada 15 minutos (429 con `Retry-After: 900`).
+
+        **Segundo factor (spec 019).** Si la cuenta tiene la verificación en dos
+        pasos activa y la contraseña es correcta, responde 200 con
+        `{ "mfaRequired": true, "mfaToken": "...", "expiresIn": 300 }` y **sin
+        tokens de sesión ni datos de la cuenta**. El cliente debe distinguir las
+        dos formas de 200 por `mfaRequired` y continuar con
+        `POST /auth/login/mfa`. Las cuentas sin el factor reciben la respuesta de
+        siempre.
       security: []
       parameters:
         - $ref: '#/components/parameters/RequestId'
@@ -246,14 +252,18 @@ paths:
               password: una-contrasena-larga
       responses:
         '200':
-          description: Sesión iniciada.
+          description: |
+            Sesión iniciada (`AuthResult`) o, si la cuenta tiene la verificación en
+            dos pasos, el desafío `MfaChallenge` sin sesión.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AuthResult'
+                oneOf:
+                  - $ref: '#/components/schemas/AuthResult'
+                  - $ref: '#/components/schemas/MfaChallenge'
         '400':
           $ref: '#/components/responses/ValidationFailed'
         '401':
@@ -269,6 +279,70 @@ paths:
                 error:
                   code: unauthorized
                   message: El correo o la contraseña no son correctos.
+                  requestId: 43d4c7dbb802d8b3711c8f4163ffc823
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/auth/login/mfa:
+    post:
+      tags:
+        - auth
+      operationId: loginMfa
+      summary: Segundo paso del inicio de sesión (TOTP)
+      description: |
+        Canjea el `mfaToken` de `POST /auth/login` y un código por la sesión
+        (spec 019, RF-05). `code` es el código de 6 dígitos de la app
+        autenticadora (ventana de ±1 paso de 30 s) o un código de recuperación
+        (`XXXX-XXXX-XXXX-XXXX`). El `mfaToken` es de un solo uso, vale 5 minutos
+        y se agota tras 5 códigos erróneos: entonces hay que volver a iniciar
+        sesión. Un código TOTP ya aceptado no se puede reutilizar dentro de su
+        ventana. Los tokens emitidos llevan `amr: ["pwd", "otp"]`.
+
+        Límites: 10 peticiones por minuto por IP y 10 intentos de código por
+        cuenta cada 15 minutos (429 con `Retry-After: 900`).
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginMfaRequest'
+            example:
+              mfaToken: ejemplo-de-mfa-token
+              code: '123456'
+      responses:
+        '200':
+          description: Sesión iniciada.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResult'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          description: |
+            El código no es correcto (`El código no es correcto.`; se puede
+            reintentar con el mismo `mfaToken`) o el `mfaToken` venció, ya se usó o
+            se agotó (`Tu verificación venció...`; hay que iniciar sesión de nuevo).
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: El código no es correcto.
                   requestId: 43d4c7dbb802d8b3711c8f4163ffc823
         '429':
           $ref: '#/components/responses/RateLimited'
@@ -602,6 +676,228 @@ paths:
                 error:
                   code: conflict
                   message: Tienes reservas activas. Termínalas antes de dar de baja tu cuenta.
+                  requestId: 43d4c7dbb802d8b3711c8f4163ffc823
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/me/mfa/totp:
+    post:
+      tags:
+        - cuenta
+      operationId: enrollMfaTotp
+      summary: Iniciar la verificación en dos pasos (TOTP)
+      description: |
+        Genera un secreto TOTP (RFC 6238, SHA-1, 6 dígitos, 30 s) y lo devuelve
+        **una sola vez** como URI `otpauth://` para mostrarla como código QR
+        (spec 019, RF-01). Exige la contraseña, para que una sesión robada no
+        pueda poner un factor ajeno. El factor **no cuenta** hasta confirmarlo con
+        `POST /me/mfa/totp/confirm` en los 10 minutos siguientes; repetir esta
+        llamada antes de confirmar reemplaza el secreto pendiente. Disponible
+        también para una cuenta `admin` sin factor (es el camino para enrolarse
+        cuando las rutas `/admin/*` exigen el segundo factor).
+
+        El secreto se guarda cifrado y no vuelve a salir en ninguna respuesta.
+        Si el entorno no tiene configurada la llave de cifrado, responde 503.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MfaEnrollRequest'
+      responses:
+        '200':
+          description: Secreto pendiente de confirmar. No se almacena en el cliente.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MfaEnrollment'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: La contraseña no es correcta (403 y no 401, para que el móvil no lo confunda con una sesión vencida).
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: forbidden
+                  message: La contraseña no es correcta.
+                  requestId: 43d4c7dbb802d8b3711c8f4163ffc823
+        '409':
+          description: La cuenta ya tiene la verificación en dos pasos activa.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: conflict
+                  message: Ya tienes la verificación en dos pasos activada.
+                  requestId: 43d4c7dbb802d8b3711c8f4163ffc823
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      tags:
+        - cuenta
+      operationId: disableMfaTotp
+      summary: Desactivar la verificación en dos pasos
+      description: |
+        Exige la contraseña **y** un código TOTP vigente o un código de
+        recuperación (spec 019, RF-07). Borra el secreto y los códigos de
+        recuperación. Una cuenta `admin` no puede desactivarla mientras el
+        entorno exija el segundo factor a la administración (403).
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MfaDisableRequest'
+      responses:
+        '204':
+          description: Verificación en dos pasos desactivada.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          description: Sesión inválida, o el código no es correcto.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: El código no es correcto.
+                  requestId: 43d4c7dbb802d8b3711c8f4163ffc823
+        '403':
+          description: La contraseña no es correcta, o es una cuenta de administración.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: forbidden
+                  message: La contraseña no es correcta.
+                  requestId: 43d4c7dbb802d8b3711c8f4163ffc823
+        '409':
+          description: La cuenta no tiene la verificación en dos pasos activa.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: conflict
+                  message: No tienes la verificación en dos pasos activada.
+                  requestId: 43d4c7dbb802d8b3711c8f4163ffc823
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/me/mfa/totp/confirm:
+    post:
+      tags:
+        - cuenta
+      operationId: confirmMfaTotp
+      summary: Confirmar la verificación en dos pasos
+      description: |
+        Activa el factor con el primer código válido de la app autenticadora y
+        devuelve **una sola vez** los 10 códigos de recuperación (un solo uso
+        cada uno; solo se guarda su hash). La sesión actual conserva `amr:
+        ["pwd"]`: una cuenta `admin` debe volver a iniciar sesión con el código
+        para usar `/admin/*`.
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MfaConfirmRequest'
+      responses:
+        '200':
+          description: Factor activado; guarda estos códigos en un lugar seguro.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MfaRecoveryCodes'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          description: Sesión inválida, o el código no es correcto.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: El código no es correcto.
+                  requestId: 43d4c7dbb802d8b3711c8f4163ffc823
+        '409':
+          description: Ya está activa, o no hay una activación vigente (vence a los 10 minutos).
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: conflict
+                  message: No hay una activación en curso. Vuelve a comenzar.
                   requestId: 43d4c7dbb802d8b3711c8f4163ffc823
         '429':
           $ref: '#/components/responses/RateLimited'
@@ -3661,6 +3957,11 @@ components:
           type: string
         version:
           type: string
+        semver:
+          type: string
+          pattern: ^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$
+          description: Versión semántica de la aplicación (CHANGELOG.md). Opcional; se omite si el build no la trae. La API sigue en /api/v1 mientras sea compatible.
+          example: 1.0.0
         environment:
           type: string
           enum:
@@ -3731,6 +4032,11 @@ components:
           type: string
           format: date-time
           description: Fecha de confirmación del correo. Se omite hasta confirmarlo.
+        mfaEnabled:
+          type: boolean
+          description: |
+            La cuenta tiene la verificación en dos pasos (TOTP) activa (spec 019).
+            Nunca incluye el secreto ni los códigos de recuperación.
     PublicUser:
       type: object
       description: Perfil público; nunca incluye correo ni teléfono (Art. VI.4).
@@ -3782,6 +4088,103 @@ components:
           $ref: '#/components/schemas/User'
         tokens:
           $ref: '#/components/schemas/Tokens'
+    MfaChallenge:
+      type: object
+      description: |
+        Respuesta 200 de `POST /auth/login` cuando la contraseña es correcta y la
+        cuenta tiene la verificación en dos pasos (spec 019). No hay sesión: el
+        cliente pide el código y llama a `POST /auth/login/mfa`.
+      required:
+        - mfaRequired
+        - mfaToken
+        - expiresIn
+      properties:
+        mfaRequired:
+          type: boolean
+          const: true
+        mfaToken:
+          type: string
+          description: Token opaco de un solo uso para el segundo paso. No es un token de sesión.
+        expiresIn:
+          type: integer
+          description: Segundos de vida del `mfaToken` (300).
+    LoginMfaRequest:
+      type: object
+      required:
+        - mfaToken
+        - code
+      properties:
+        mfaToken:
+          type: string
+          maxLength: 128
+        code:
+          type: string
+          maxLength: 32
+          description: |
+            Código TOTP de 6 dígitos o código de recuperación
+            (`XXXX-XXXX-XXXX-XXXX`, sin distinguir mayúsculas ni guiones).
+          writeOnly: true
+    MfaEnrollRequest:
+      type: object
+      required:
+        - password
+      properties:
+        password:
+          type: string
+          maxLength: 72
+          writeOnly: true
+    MfaEnrollment:
+      type: object
+      required:
+        - otpauthUri
+        - expiresIn
+      properties:
+        otpauthUri:
+          type: string
+          description: |
+            URI `otpauth://totp/...` con el secreto (para el código QR). Se
+            entrega una sola vez y es información sensible: no registrarla.
+        expiresIn:
+          type: integer
+          description: Segundos para confirmar la activación (600).
+    MfaConfirmRequest:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          maxLength: 32
+          description: Código TOTP de 6 dígitos.
+          writeOnly: true
+    MfaRecoveryCodes:
+      type: object
+      required:
+        - recoveryCodes
+      properties:
+        recoveryCodes:
+          type: array
+          minItems: 10
+          maxItems: 10
+          items:
+            type: string
+            description: Código de un solo uso con el formato `XXXX-XXXX-XXXX-XXXX`.
+          description: Se muestran una sola vez; solo se conserva su hash.
+    MfaDisableRequest:
+      type: object
+      required:
+        - password
+        - code
+      properties:
+        password:
+          type: string
+          maxLength: 72
+          writeOnly: true
+        code:
+          type: string
+          maxLength: 32
+          description: Código TOTP vigente o código de recuperación.
+          writeOnly: true
     EmailVerificationConfirmRequest:
       type: object
       required:
@@ -5859,7 +6262,17 @@ components:
               message: El servicio no está disponible por ahora. Intenta de nuevo en unos minutos.
               requestId: 43d4c7dbb802d8b3711c8f4163ffc823
     Forbidden:
-      description: La persona no tiene permiso (no es la dueña o su cuenta está suspendida).
+      description: |
+        La persona no tiene permiso (no es la dueña o su cuenta está suspendida).
+
+        En las rutas `/admin/*`, con la verificación en dos pasos obligatoria para
+        la administración (`MFA_REQUIRED_FOR_ADMIN`, spec 019), una cuenta `admin`
+        cuya sesión no pasó el segundo factor recibe 403 `forbidden` con
+        `details: [{ "field": "mfa", "issue": "enrollment_required" }]` (aún no
+        tiene el factor: debe enrolarlo con `POST /me/mfa/totp`) o
+        `[{ "field": "mfa", "issue": "required" }]` (tiene el factor: debe volver a
+        iniciar sesión con `POST /auth/login/mfa`). No se agrega un código de
+        error nuevo (Art. IV.3).
       headers:
         X-Request-Id:
           $ref: '#/components/headers/X-Request-Id'

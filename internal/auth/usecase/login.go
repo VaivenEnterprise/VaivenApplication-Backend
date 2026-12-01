@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/audit"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/domain"
 )
 
@@ -46,12 +47,34 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (AuthResult, error) 
 		return AuthResult{}, domain.ErrInvalidCredentials
 	}
 
-	tokens, err := s.issueSession(ctx, *found, "")
+	if found.MFA.Enabled() {
+		// Contraseña correcta, falta el segundo factor (spec 019, RF-05): sin
+		// tokens de sesión hasta verificar el código. El inicio de sesión de un
+		// administrador se audita al emitir la sesión (LoginMFA), no aquí.
+		s.upgradeHash(ctx, found, in.Password)
+		return s.startMFAChallenge(ctx, *found)
+	}
+	if err := s.auditAdminLogin(ctx, *found); err != nil {
+		return AuthResult{}, err
+	}
+	tokens, err := s.issueSession(ctx, *found, "", false)
 	if err != nil {
 		return AuthResult{}, err
 	}
 	s.upgradeHash(ctx, found, in.Password)
 	return AuthResult{User: *found, Tokens: tokens}, nil
+}
+
+// auditAdminLogin registra el inicio de sesión de un administrador (spec 020,
+// RF-03) justo antes de emitir la sesión; si no se puede registrar, la sesión
+// no se emite (503). Solo se audita el éxito: registrar los fallos de cuentas
+// admin revelaría por tiempo de respuesta qué correos son de administradores;
+// los fallos ya salen como auth.login_failed (spec 018, C-02).
+func (s *Service) auditAdminLogin(ctx context.Context, u domain.User) error {
+	if u.Role != domain.RoleAdmin {
+		return nil
+	}
+	return s.d.Audit.Record(ctx, u.ID, audit.AdminLogin, u.ID, audit.Success)
 }
 
 // upgradeHash recalcula con los parámetros actuales el hash de una cuenta que

@@ -27,6 +27,7 @@ func valid() env {
 		"CLOUDINARY_API_KEY":    "clave",
 		"CLOUDINARY_API_SECRET": "secreto",
 		"JWT_ACCESS_SECRET":     jwtSecret,
+		"MFA_ENCRYPTION_KEY":    mfaKey,
 	}
 }
 
@@ -56,10 +57,13 @@ func TestLoadDefaults(t *testing.T) {
 		},
 		Auth: Auth{
 			AccessSecret:            Secret(jwtSecret),
+			AccessAlg:               "HS256",
 			AccessTTL:               15 * time.Minute,
 			RefreshTTL:              720 * time.Hour,
 			RateLimitPerMin:         10,
 			LoginAttemptsPerAccount: 20,
+			MFAEncryptionKey:        Secret(mfaKey),
+			MFAAttemptsPerAccount:   10,
 		},
 		Images: Images{MaxBytes: 5 * 1024 * 1024, SignaturesPerHour: 30},
 		Push:   Push{Enabled: false, URL: DefaultExpoPushURL},
@@ -71,7 +75,7 @@ func TestLoadDefaults(t *testing.T) {
 		},
 		Reco:        Reco{Enabled: false},
 		DocsEnabled: true,
-		Edge:        Edge{GlobalRateLimitPerMin: DefaultGlobalRateLimitPerMin},
+		Edge:        Edge{CompressionEnabled: true, GlobalRateLimitPerMin: DefaultGlobalRateLimitPerMin},
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("load:\n got %+v\nwant %+v", cfg, want)

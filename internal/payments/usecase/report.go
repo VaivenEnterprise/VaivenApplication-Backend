@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/audit"
 	bookings "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/bookings/domain"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/payments/domain"
 )
@@ -22,7 +23,7 @@ func (s *Service) Report(ctx context.Context, v Viewer, bookingID string, stage 
 	if err != nil {
 		return err
 	}
-	if err := s.apply(ctx, v, b.ID, c, func(fresh bookings.Booking) error {
+	if err := s.apply(ctx, v, audit.PaymentReport, b.ID, c, func(fresh bookings.Booking) error {
 		_, err := domain.PlanReport(fresh, v.ID, stage, note, c.At)
 		return err
 	}); err != nil {
@@ -35,17 +36,22 @@ func (s *Service) Report(ctx context.Context, v Viewer, bookingID string, stage 
 
 // apply guarda el cambio de forma atómica. Si otra petición cambió el pago a la
 // vez, vuelve a leer la reserva y devuelve el error preciso de la misma regla.
-func (s *Service) apply(ctx context.Context, v Viewer, bookingID string, c domain.Change, recheck func(bookings.Booking) error) error {
-	err := s.d.Repo.ChangePayment(ctx, bookingID, c)
-	if err == nil || !errors.Is(err, ErrNoMatch) {
-		return err
-	}
-	fresh, loadErr := s.load(ctx, v, bookingID)
-	if loadErr != nil {
-		return loadErr
-	}
-	if ruleErr := recheck(fresh); ruleErr != nil {
-		return ruleErr
-	}
-	return domain.ErrWrongBookingStatus
+// El cambio y su registro de auditoría van en una sola transacción (spec 020,
+// RF-05): sin registro no hay cambio (503). El registro lleva solo el id de la
+// reserva, nunca el monto ni la nota.
+func (s *Service) apply(ctx context.Context, v Viewer, action audit.Action, bookingID string, c domain.Change, recheck func(bookings.Booking) error) error {
+	return s.d.Audit.Do(ctx, v.ID, action, func(tx context.Context) (string, error) {
+		err := s.d.Repo.ChangePayment(tx, bookingID, c)
+		if err == nil || !errors.Is(err, ErrNoMatch) {
+			return bookingID, err
+		}
+		fresh, loadErr := s.load(tx, v, bookingID)
+		if loadErr != nil {
+			return "", loadErr
+		}
+		if ruleErr := recheck(fresh); ruleErr != nil {
+			return "", ruleErr
+		}
+		return "", domain.ErrWrongBookingStatus
+	})
 }

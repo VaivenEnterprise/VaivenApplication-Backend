@@ -66,9 +66,44 @@ type PasswordHasher interface {
 
 // AccessTokens emite tokens de acceso (JWT).
 type AccessTokens interface {
-	// IssueSessionForGeneration signs a token for the session and the verified credentials.
-	IssueSessionForGeneration(userID, role, sessionID string, generation int64) (string, error)
+	// IssueSessionAMR firma un token para la sesión y las credenciales
+	// verificadas, con los métodos de autenticación del claim amr (spec 019).
+	IssueSessionAMR(userID, role, sessionID string, generation int64, amr []string) (string, error)
 	TTL() time.Duration
+}
+
+// SecretCipher cifra y descifra los secretos TOTP en reposo (spec 019, RF-02).
+// aad liga el texto cifrado a la cuenta. Lo implementa security.MFACipher.
+type SecretCipher interface {
+	Encrypt(plain []byte, aad string) (string, error)
+	Decrypt(text, aad string) ([]byte, error)
+}
+
+// MFAStore guarda el segundo factor TOTP de las cuentas (spec 019). Cada
+// operación es atómica y condicional sobre el documento de la cuenta: así el
+// anti-replay y el consumo de códigos y de mfaToken no dependen de Redis
+// (Art. XIV.2) ni de la memoria del proceso.
+type MFAStore interface {
+	// SetPendingMFA guarda el secreto cifrado de un enrolamiento sin confirmar
+	// (reemplaza uno anterior). false si la cuenta no está activa o ya tiene el
+	// factor activo.
+	SetPendingMFA(ctx context.Context, id, pendingEnc string, now time.Time) (bool, error)
+	// ActivateMFA activa el factor si pendingEnc sigue siendo el pendiente:
+	// conserva el secreto, fija lastStep y guarda los hashes de recuperación.
+	ActivateMFA(ctx context.Context, id, pendingEnc string, step int64, recoveryHashes []string, now time.Time) (bool, error)
+	// AdvanceMFAStep acepta el paso solo si es mayor que el último aceptado
+	// (anti-replay); false si ya se usó.
+	AdvanceMFAStep(ctx context.Context, id string, step int64) (bool, error)
+	// ConsumeRecoveryCode borra el hash del código; false si no existía.
+	ConsumeRecoveryCode(ctx context.Context, id, hash string) (bool, error)
+	// DisableMFA borra todo el material del factor (secreto, códigos, desafíos).
+	DisableMFA(ctx context.Context, id string, now time.Time) (bool, error)
+	// AddMFAChallenge guarda un mfaToken (solo su hash) conservando los últimos max.
+	AddMFAChallenge(ctx context.Context, id string, c domain.MFAChallenge, max int) error
+	// ConsumeMFAChallenge borra el mfaToken; false si ya no estaba (un solo uso).
+	ConsumeMFAChallenge(ctx context.Context, id, hash string) (bool, error)
+	// FailMFAChallenge cuenta un intento fallido del mfaToken.
+	FailMFAChallenge(ctx context.Context, id, hash string) error
 }
 
 // Revocations revoca tokens de acceso antes de que venzan (spec 018, C-12).

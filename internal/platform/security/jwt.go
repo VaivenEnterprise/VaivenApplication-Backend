@@ -1,6 +1,7 @@
 package security
 
 import (
+	"crypto/ecdsa"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -36,21 +37,48 @@ type AccessClaims struct {
 	IssuedAt  time.Time
 	// CredentialGeneration identifies which password the session authenticated with.
 	CredentialGeneration int64
+	// AMR son los métodos con los que se autenticó la sesión (RFC 8176): «pwd»
+	// y, tras el segundo factor, «otp» (spec 019). Un token anterior a la 019
+	// no lo trae y cuenta como solo «pwd».
+	AMR []string
+}
+
+// Métodos de autenticación del claim amr.
+const (
+	AMRPassword = "pwd"
+	AMROTP      = "otp"
+)
+
+// HasAMR indica si la sesión se autenticó con el método dado.
+func (c AccessClaims) HasAMR(method string) bool {
+	for _, m := range c.AMR {
+		if m == method {
+			return true
+		}
+	}
+	return false
 }
 
 type claims struct {
-	Role                 string `json:"role"`
-	SessionID            string `json:"sid,omitempty"`
-	CredentialGeneration int64  `json:"cg,omitempty"`
+	Role                 string   `json:"role"`
+	SessionID            string   `json:"sid,omitempty"`
+	CredentialGeneration int64    `json:"cg,omitempty"`
+	AMR                  []string `json:"amr,omitempty"`
 	jwt.RegisteredClaims
 }
 
-// JWT emite y valida tokens de acceso HS256 (plan P-02) con los claims iss,
-// aud, sub, role, sid, exp, iat y jti.
+// JWT emite y valida tokens de acceso (HS256, plan P-02, o ES256 con kid, spec
+// 024 fase 4) con los claims iss, aud, sub, role, sid, exp, iat y jti.
 type JWT struct {
-	secret []byte
-	ttl    time.Duration
-	now    func() time.Time
+	alg      string
+	secret   []byte // firma HS256 y, con acceptHS, verificación de tokens HS256
+	acceptHS bool
+	signKey  *ecdsa.PrivateKey
+	kid      string
+	pubs     map[string]*ecdsa.PublicKey
+	methods  []string
+	ttl      time.Duration
+	now      func() time.Time
 }
 
 // NewJWT crea el emisor. secret debe tener al menos MinSecretLen caracteres.
@@ -61,7 +89,83 @@ func NewJWT(secret string, ttl time.Duration) (*JWT, error) {
 	if ttl <= 0 {
 		return nil, errors.New("security: la vida del token de acceso debe ser positiva")
 	}
-	return &JWT{secret: []byte(secret), ttl: ttl, now: time.Now}, nil
+	return &JWT{alg: AlgHS256, secret: []byte(secret), acceptHS: true, methods: []string{AlgHS256}, ttl: ttl, now: time.Now}, nil
+}
+
+// NewJWTWithKeys crea el emisor según cfg: HS256 (igual que NewJWT) o ES256
+// con kid, con claves públicas anteriores para rotar sin cortar sesiones.
+func NewJWTWithKeys(cfg KeyConfig, ttl time.Duration) (*JWT, error) {
+	if ttl <= 0 {
+		return nil, errors.New("security: la vida del token de acceso debe ser positiva")
+	}
+	switch cfg.Alg {
+	case "", AlgHS256:
+		if cfg.SigningKey != "" {
+			return nil, errors.New("security: hay clave de firma ES256 pero el algoritmo es HS256")
+		}
+		return NewJWT(cfg.HMACSecret, ttl)
+	case AlgES256:
+	default:
+		return nil, fmt.Errorf("security: algoritmo JWT no soportado: %q", cfg.Alg)
+	}
+	if !ValidKID(cfg.SigningKID) {
+		return nil, errors.New("security: ES256 exige un kid de firma válido (1 a 64 caracteres A-Z a-z 0-9 . _ -)")
+	}
+	key, err := ParseECPrivateKey(cfg.SigningKey)
+	if err != nil {
+		return nil, err
+	}
+	j := &JWT{
+		alg: AlgES256, signKey: key, kid: cfg.SigningKID, ttl: ttl, now: time.Now,
+		pubs:    map[string]*ecdsa.PublicKey{cfg.SigningKID: &key.PublicKey},
+		methods: []string{AlgES256},
+	}
+	for _, vk := range cfg.VerifyKeys {
+		if !ValidKID(vk.KID) {
+			return nil, errors.New("security: kid inválido en las claves de verificación")
+		}
+		if _, dup := j.pubs[vk.KID]; dup {
+			return nil, errors.New("security: kid repetido entre la clave de firma y las de verificación")
+		}
+		pub, err := ParseECPublicKey(vk.PublicPEM)
+		if err != nil {
+			return nil, fmt.Errorf("security: clave de verificación %q: %w", vk.KID, err)
+		}
+		j.pubs[vk.KID] = pub
+	}
+	if cfg.AcceptHS256 {
+		if len(cfg.HMACSecret) < MinSecretLen {
+			return nil, fmt.Errorf("security: el secreto HS256 de transición debe tener al menos %d caracteres", MinSecretLen)
+		}
+		j.secret, j.acceptHS = []byte(cfg.HMACSecret), true
+		j.methods = append(j.methods, AlgHS256)
+	}
+	return j, nil
+}
+
+// Alg es el algoritmo con el que se firman los tokens nuevos.
+func (j *JWT) Alg() string { return j.alg }
+
+// KID es el kid de la clave de firma (vacío con HS256).
+func (j *JWT) KID() string { return j.kid }
+
+// keyFunc elige la clave de verificación por algoritmo y kid. Un kid ausente o
+// desconocido, o un algoritmo no habilitado, no devuelve clave. Con HS256 solo
+// se usa el secreto HMAC: nunca una clave pública (confusión de algoritmo).
+func (j *JWT) keyFunc(t *jwt.Token) (any, error) {
+	switch t.Method.Alg() {
+	case AlgHS256:
+		if j.acceptHS {
+			return j.secret, nil
+		}
+	case AlgES256:
+		if kid, _ := t.Header["kid"].(string); kid != "" {
+			if k, ok := j.pubs[kid]; ok {
+				return k, nil
+			}
+		}
+	}
+	return nil, ErrInvalidToken
 }
 
 // TTL es la vida de los tokens de acceso.
@@ -80,6 +184,15 @@ func (j *JWT) IssueSession(userID, role, sessionID string) (string, error) {
 
 // IssueSessionForGeneration signs a session against a specific credential generation.
 func (j *JWT) IssueSessionForGeneration(userID, role, sessionID string, generation int64) (string, error) {
+	return j.IssueSessionAMR(userID, role, sessionID, generation, nil)
+}
+
+// IssueSessionAMR firma el token con los métodos de autenticación de la sesión
+// (claim amr, spec 019). amr vacío equivale a ["pwd"].
+func (j *JWT) IssueSessionAMR(userID, role, sessionID string, generation int64, amr []string) (string, error) {
+	if len(amr) == 0 {
+		amr = []string{AMRPassword}
+	}
 	jti := make([]byte, 16)
 	if _, err := rand.Read(jti); err != nil {
 		return "", fmt.Errorf("security: generar jti: %w", err)
@@ -89,6 +202,7 @@ func (j *JWT) IssueSessionForGeneration(userID, role, sessionID string, generati
 		Role:                 role,
 		SessionID:            sessionID,
 		CredentialGeneration: generation,
+		AMR:                  append([]string(nil), amr...),
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    Issuer,
 			Audience:  jwt.ClaimStrings{Audience},
@@ -98,7 +212,16 @@ func (j *JWT) IssueSessionForGeneration(userID, role, sessionID string, generati
 			ID:        hex.EncodeToString(jti),
 		},
 	}
-	s, err := jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString(j.secret)
+	var tok *jwt.Token
+	var signKey any = j.secret
+	if j.alg == AlgES256 {
+		tok = jwt.NewWithClaims(jwt.SigningMethodES256, c)
+		tok.Header["kid"] = j.kid
+		signKey = j.signKey
+	} else {
+		tok = jwt.NewWithClaims(jwt.SigningMethodHS256, c)
+	}
+	s, err := tok.SignedString(signKey)
 	if err != nil {
 		return "", fmt.Errorf("security: firmar token: %w", err)
 	}
@@ -111,8 +234,8 @@ func (j *JWT) IssueSessionForGeneration(userID, role, sessionID string, generati
 func (j *JWT) Parse(token string) (AccessClaims, error) {
 	var c claims
 	_, err := jwt.ParseWithClaims(token, &c,
-		func(*jwt.Token) (any, error) { return j.secret, nil },
-		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+		j.keyFunc,
+		jwt.WithValidMethods(j.methods),
 		jwt.WithExpirationRequired(),
 		jwt.WithIssuedAt(),
 		jwt.WithIssuer(Issuer),
@@ -126,5 +249,6 @@ func (j *JWT) Parse(token string) (AccessClaims, error) {
 		UserID: c.Subject, Role: c.Role, ExpiresAt: c.ExpiresAt.Time,
 		TokenID: c.ID, SessionID: c.SessionID, IssuedAt: c.IssuedAt.Time,
 		CredentialGeneration: c.CredentialGeneration,
+		AMR:                  c.AMR,
 	}, nil
 }

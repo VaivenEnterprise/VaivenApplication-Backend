@@ -130,6 +130,51 @@ Workflow `.github/workflows/deploy-staging.yml` y script de VM `deploy/remote-de
 4. **Primera ejecución de prueba** (el botón *Run workflow* aparece cuando el workflow ya está en `develop`): *Actions → Deploy staging → Run workflow* (rama `develop`, `action: deploy`). Esperado: imagen en GHCR, `Resultado en la VM: deployed`, humo OK con la versión del commit. Luego `action: rollback` (vuelve a la imagen anterior) y otra vez `action: deploy`. Si el push a GHCR falla con `permission_denied`, revisar en la organización *Settings → Packages* que los miembros puedan crear paquetes de contenedor; tras el primer push, en el paquete `vaiven-api` comprobar que el repositorio tiene acceso (*Manage Actions access*).
 5. **Encender el despliegue automático:** variable de repositorio `STAGING_AUTODEPLOY=true` (*Settings → Secrets and variables → Actions → Variables*). Para apagarlo, borrarla o cambiar su valor.
 
-### Producción (diseño, no implementado)
+### Producción (implementado: spec 018, T032)
 
 `main` no se despliega solo. Diseño propuesto para la spec 013: workflow `deploy-production.yml` solo con `workflow_dispatch` desde `main`; entorno `production` con *Required reviewers* (aprobación humana antes de cada ejecución) y rama `main`; credencial federada aparte (`…:environment:production`) con el mismo rol mínimo; y **promoción sin recompilar** de la imagen ya verificada en staging (misma etiqueta y digest) con `deploy/remote-deploy.sh` en `ENV_NAME=production` y puerto 443 (hoy el script rechaza todo lo que no sea staging, a propósito). Mientras tanto, producción se despliega con `scripts/deploy.sh production`.
+
+## Versionado y publicaciones
+
+La aplicación se versiona con [Versionado Semántico](https://semver.org/lang/es/) `MAYOR.MENOR.PARCHE` y sus cambios viven en `CHANGELOG.md` (formato Keep a Changelog, en español). Los tags son `vX.Y.Z`.
+
+| Cambio | Sube | Ejemplos |
+|---|---|---|
+| Incompatible con el contrato `/api/v1` (quitar o renombrar un campo, cambiar un tipo o un código de error, exigir un campo nuevo) | **Mayor** | Pasa a `/api/v2` solo si el cambio no puede convivir con `/api/v1` |
+| Endpoint o campo nuevo compatible (opcional en la petición, añadido en la respuesta) | **Menor** | Un campo opcional, una ruta nueva |
+| Corrección sin cambio de contrato | **Parche** | Un bug, una dependencia, rendimiento |
+
+**Relación con `/api/v1`.** La versión de la API REST (la ruta `/api/v1`) y la versión de la aplicación son cosas distintas. La API sigue en `v1` mientras todos los cambios sean compatibles: la app puede ir de `1.0.0` a `1.7.3` sin tocar la ruta. Un cambio **mayor** de la aplicación implica un cambio incompatible del contrato y, si hay que mantener ambos a la vez, una ruta `/api/v2` nueva. Antes de `1.0.0` no hay garantías de estabilidad. Una versión con guion (`1.1.0-rc.1`) es un prerrelease y se publica marcada como tal.
+
+**`/api/v1/meta`.** `version` sigue siendo el identificador de compilación (commit corto en staging; lo comprueba el humo de despliegue). El campo opcional `semver` (compatible: se omite si no hay) trae la versión semántica cuando el build la inyecta: `APP_SEMVER` como argumento del `Dockerfile` (`--build-arg APP_SEMVER=1.0.0`, `-X main.semver`) o como variable de entorno en tiempo de ejecución. Si el valor no es un semver válido, se omite en silencio.
+
+**Publicar una versión** (solo desde `main`, una persona):
+
+1. En una rama `docs/SPEC-NN-TNNN`, cambiar en `CHANGELOG.md` la cabecera a `## [X.Y.Z] - AAAA-MM-DD` (fecha real; mover lo de `Unreleased`) y fusionar hasta `main` con el flujo normal (develop a main).
+2. *Actions → Release → Run workflow* (rama `main`, `version: X.Y.Z`, sin la `v`). El workflow valida el semver, comprueba que la sección con fecha exista y no esté vacía y que el tag no exista; crea el tag anotado por la API de GitHub sobre el commit de `main` y el GitHub Release con las notas de esa sección. Permisos: solo `contents: write` en el único job.
+3. El despliegue a producción no lo hace este workflow: sigue siendo `deploy-production.yml` con su aprobación humana. Para ver la versión en `/api/v1/meta`, compilar la imagen con `APP_SEMVER`.
+
+Límite conocido: GitHub marca como *Verified* el tag anotado creado por la API solo cuando puede firmarlo con su llave; la firma se comprueba en la página del tag y no está garantizada. La procedencia criptográfica fiable es la atestación de la imagen (sección siguiente).
+
+## Procedencia de la imagen (SLSA)
+
+`.github/workflows/provenance.yml` genera con `actions/attest-build-provenance` (fijada por SHA) una atestación de procedencia SLSA de la imagen `ghcr.io/vaivenenterprise/vaiven-api` **por digest**, firmada sin llaves (Sigstore, identidad OIDC del workflow) y guardada en GitHub y en el registro. Sin coste: es gratuito en repositorios públicos. Los permisos `id-token: write`, `attestations: write` y `packages: write` existen solo en el job `attest`; el job que resuelve el digest solo lee paquetes.
+
+| Disparo | Cuándo |
+|---|---|
+| `workflow_run` de *Deploy staging* | Tras un despliegue en verde de `develop`: resuelve el digest de la etiqueta del commit y atesta. Requiere que `provenance.yml` esté en la rama por defecto |
+| `workflow_call` | Listo para invocarlo desde `deploy-staging.yml` o `deploy-production.yml` con `uses: ./.github/workflows/provenance.yml` y `with: {image, digest}` (con `permissions` `id-token`, `attestations` y `packages: write` en el job que lo llama). Es la forma preferible: la atestación sale justo después del *build*, con el digest ya conocido |
+| `workflow_dispatch` | A mano, con `image` y `digest` |
+
+Alcance: la atestación declara qué workflow y qué commit la produjo y vincula el digest; con el disparo `workflow_run`, el emisor es `provenance.yml` y no el job de compilación (nivel SLSA 2 aproximado). Para identificar al constructor real, invocarlo como `workflow_call` desde el job de *build*.
+
+**Verificar** (sin instalar nada más que `gh`):
+
+```bash
+gh attestation verify oci://ghcr.io/vaivenenterprise/vaiven-api@sha256:<digest> --repo VaivenEnterprise/VaivenApplication-Backend
+# o con el predicado exigido explícitamente
+gh attestation verify oci://ghcr.io/vaivenenterprise/vaiven-api@sha256:<digest> -R VaivenEnterprise/VaivenApplication-Backend --predicate-type https://slsa.dev/provenance/v1 --signer-workflow VaivenEnterprise/VaivenApplication-Backend/.github/workflows/provenance.yml
+```
+
+Una imagen sin atestación, con otro digest o producida por otro repositorio o workflow falla la verificación (código de salida distinto de 0). Esta verificación complementa a la firma `cosign` y al SBOM de `deploy-staging.yml`; no los reemplaza.
+`main` no se despliega solo. `.github/workflows/deploy-production.yml` solo se lanza a mano (`workflow_dispatch`) desde `main`; el job de despliegue usa `environment: production` (*Required reviewers*) y su propia credencial federada (`…:environment:production`) con el rol mínimo `Vaiven VM Run Command`. Construye desde un commit de `main`, firma con la identidad del propio workflow y **verifica firma y atestado por digest antes de tocar Azure** (más dos pruebas negativas); despliega por digest con `deploy/remote-deploy.sh` (`ENV_NAME=production`, puerto 443), con humo y rollback automático. `scripts/deploy-production.sh` queda solo como `--rollback` de emergencia. Pasos humanos pendientes y diseño: `docs/despliegue.md` §6.

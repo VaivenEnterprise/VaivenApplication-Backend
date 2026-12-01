@@ -7,6 +7,10 @@
 //	go run ./cmd/admin verify-no-nulls
 //	go run ./cmd/admin migrate-remove-nulls [--apply --backup-ref REF]
 //	go run ./cmd/admin resume-deletions
+//	go run ./cmd/admin encrypt-pii [--apply --backup-ref REF [--yes-production]]
+//	go run ./cmd/admin audit-provision
+//	go run ./cmd/admin jwt-keygen --out /ruta/segura/jwt.env [--kid KID]
+//	go run ./cmd/admin audit-verify [--head HASH] [--export-head]
 //	go run ./cmd/admin enforce-validators [--apply [--yes-production]] [--tolerant]
 //	SEED_CREDENTIALS_FILE=/ruta/fuera/del/repo go run ./cmd/admin seed
 //	go run ./cmd/admin smoke --base-url https://host:8443
@@ -50,11 +54,38 @@ subcomandos:
                    null y se niega si hay; con APP_ENV=production exige
                    --yes-production; --tolerant vuelve al modo tolerante; sale con
                    0, 1 (hay null o falta dbAdmin) o 2 (error)
+  encrypt-pii [--apply --backup-ref REF [--yes-production]]
+                   cifra con PII_ENCRYPTION_KEY los teléfonos en claro de users
+                   y re-cifra los de la llave anterior (rotación); por omisión
+                   es dry-run; --apply exige --backup-ref y, con
+                   APP_ENV=production, --yes-production; idempotente; imprime
+                   solo conteos; sale con 0, 1 (hay teléfonos ilegibles, no se
+                   tocan) o 2 (error)
   resume-deletions reanuda las bajas de cuenta interrumpidas: ejecuta los jobs
                    vencidos de la bandeja de salida, repite la revocación de
                    acceso en Redis y quita deletionPending cuando no queda
                    nada; idempotente, imprime solo contadores; sale con 0, 1
                    (hubo jobs agotados) o 2 (error)
+  audit-provision  crea en audit_log el $jsonSchema estricto y los índices únicos
+                   (seq, prevHash); exige un usuario dbAdmin, se ejecuta una vez
+                   por entorno antes de desplegar la API que audita; idempotente;
+                   sale con 0 o 2
+  jwt-keygen --out ARCHIVO [--kid KID]
+                   genera un par ES256 (P-256) para firmar los access tokens
+                   (spec 024, fase 4): escribe la clave PRIVADA solo en ARCHIVO
+                   (modo 600, no sobrescribe) como JWT_SIGNING_KEY y
+                   JWT_SIGNING_KID, listo para kv-import.sh; imprime solo la
+                   parte pública y el elemento de JWT_VERIFY_KEYS; no lee la
+                   configuración; sale con 0 o 2
+  audit-verify [--head HASH] [--export-head]
+                   verifica la bitácora de auditoría (audit_log): recorre la
+                   cadena de hash, solo lectura (rol read), e informa el total y
+                   el hash de cabeza; si hay un registro modificado, eliminado,
+                   duplicado, reordenado o insertado a mano, imprime solo su
+                   posición (seq) e identificador y sale con 1; --head detecta
+                   un borrado de la cola contra un hash anclado fuera de la
+                   base; --export-head imprime «total hash» para anclarlo;
+                   sale con 0, 1 (manipulación) o 2 (error)
   seed [--scale N] crea los datos de demostración de forma idempotente; las
                    contraseñas salen del archivo de SEED_CREDENTIALS_FILE;
                    nunca con APP_ENV=production; --scale solo en development
@@ -87,7 +118,7 @@ func run(args []string, stdout, stderr io.Writer, load func() (config.Config, er
 	deps := resolveExtras(extras)
 	// Solo seed, smoke, eval-recommendations, seed-interactions y migrate-remove-nulls aceptan
 	// opciones; los demás, ningún argumento extra.
-	withOptions := map[string]bool{"seed": true, "smoke": true, "eval-recommendations": true, "seed-interactions": true, "migrate-remove-nulls": true, "enforce-validators": true}
+	withOptions := map[string]bool{"seed": true, "smoke": true, "eval-recommendations": true, "seed-interactions": true, "migrate-remove-nulls": true, "encrypt-pii": true, "enforce-validators": true, "audit-verify": true, "jwt-keygen": true}
 	if len(args) == 0 || (len(args) > 1 && !withOptions[args[0]]) {
 		_, _ = fmt.Fprint(stderr, usage)
 		return 2
@@ -163,8 +194,16 @@ func run(args []string, stdout, stderr io.Writer, load func() (config.Config, er
 		return runVerifyNulls(stdout, stderr, cfg, deps.nulls)
 	case "migrate-remove-nulls":
 		return runMigrateNulls(args[1:], stdout, stderr, load, deps.migrate)
+	case "encrypt-pii":
+		return runEncryptPII(args[1:], stdout, stderr, load, deps.pii)
 	case "enforce-validators":
 		return runEnforceValidators(args[1:], stdout, stderr, load, deps.enforce)
+	case "jwt-keygen":
+		return runJWTKeygen(args[1:], stdout, stderr)
+	case "audit-provision":
+		return runAuditProvision(stdout, stderr, load, deps.auditProvision)
+	case "audit-verify":
+		return runAuditVerify(args[1:], stdout, stderr, load, deps.audit)
 	case "resume-deletions":
 		return runResumeDeletions(stdout, stderr, load, deps.resume)
 	default:
@@ -181,6 +220,10 @@ type extraDeps struct {
 	migrate migrateFactory
 	resume  resumeFactory
 	enforce enforceFactory
+	pii     piiFactory
+	audit   auditFactory
+	// auditProvision crea el validador y los índices de audit_log.
+	auditProvision auditProvisioner
 }
 
 func resolveExtras(extras []extraDeps) extraDeps {
@@ -199,6 +242,15 @@ func resolveExtras(extras []extraDeps) extraDeps {
 	}
 	if d.enforce == nil {
 		d.enforce = mongoEnforce
+	}
+	if d.pii == nil {
+		d.pii = mongoPII
+	}
+	if d.audit == nil {
+		d.audit = mongoAudit
+	}
+	if d.auditProvision == nil {
+		d.auditProvision = mongoAuditProvision
 	}
 	return d
 }

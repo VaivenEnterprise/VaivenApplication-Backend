@@ -42,6 +42,7 @@ type userDoc struct {
 	DeactivatedAt        *time.Time    `bson:"deactivatedAt,omitempty"`
 	EmailVerifiedAt      *time.Time    `bson:"emailVerifiedAt,omitempty"`
 	CredentialGeneration int64         `bson:"credentialGeneration,omitempty"`
+	MFA                  *mfaDoc       `bson:"mfa,omitempty"`
 }
 
 func toDoc(u domain.User) (userDoc, error) {
@@ -92,7 +93,19 @@ func (d userDoc) toDomain() domain.User {
 		DeactivatedAt:        utcPtr(d.DeactivatedAt),
 		EmailVerifiedAt:      utcPtr(d.EmailVerifiedAt),
 		CredentialGeneration: d.CredentialGeneration,
+		MFA:                  d.MFA.toDomain(),
 	}
+}
+
+// userFrom convierte el documento y descifra el teléfono (spec 024, T031).
+func (r *UserRepo) userFrom(d userDoc) (domain.User, error) {
+	u := d.toDomain()
+	phone, err := r.openPhone(u.ID, d.Phone)
+	if err != nil {
+		return domain.User{}, err
+	}
+	u.Phone = phone
+	return u, nil
 }
 
 func utcPtr(t *time.Time) *time.Time {
@@ -106,6 +119,9 @@ func utcPtr(t *time.Time) *time.Time {
 // UserRepo guarda las cuentas en la colección users.
 type UserRepo struct {
 	col *drv.Collection
+	// pii y piiWrites cifran el teléfono en reposo (spec 024, T031); ver WithPIICipher.
+	pii       PIICipher
+	piiWrites bool
 }
 
 // NewUserRepo crea el repositorio sobre db.
@@ -153,13 +169,18 @@ func (r *UserRepo) Create(ctx context.Context, u domain.User) (domain.User, erro
 		return domain.User{}, err
 	}
 	d.ID = bson.NewObjectID()
+	if d.Phone, err = r.sealPhone(d.ID.Hex(), u.Phone); err != nil {
+		return domain.User{}, err
+	}
 	if _, err := r.col.InsertOne(ctx, d); err != nil {
 		if drv.IsDuplicateKeyError(err) {
 			return domain.User{}, domain.ErrEmailTaken.Wrap(err)
 		}
 		return domain.User{}, fmt.Errorf("users: insertar: %w", err)
 	}
-	return d.toDomain(), nil
+	out := d.toDomain()
+	out.Phone = u.Phone
+	return out, nil
 }
 
 // ByEmail busca por correo normalizado; si no existe devuelve
@@ -185,7 +206,7 @@ func (r *UserRepo) findOne(ctx context.Context, filter bson.D) (domain.User, err
 		}
 		return domain.User{}, fmt.Errorf("users: buscar: %w", err)
 	}
-	return d.toDomain(), nil
+	return r.userFrom(d)
 }
 
 // UpdateProfile aplica los cambios a una cuenta activa y devuelve la cuenta
@@ -204,7 +225,11 @@ func (r *UserRepo) UpdateProfile(ctx context.Context, id string, p usecase.Profi
 		// Quitar un valor es $unset, nunca $set: null (spec 021, RF-10).
 		update = append(update, bson.E{Key: "$unset", Value: bson.D{{Key: "phone", Value: ""}}})
 	} else if p.Phone != nil {
-		set = append(set, bson.E{Key: "phone", Value: *p.Phone})
+		sealed, err := r.sealPhone(id, p.Phone)
+		if err != nil {
+			return domain.User{}, err
+		}
+		set = append(set, bson.E{Key: "phone", Value: *sealed})
 		update[0].Value = set
 	}
 	var d userDoc
@@ -219,7 +244,7 @@ func (r *UserRepo) UpdateProfile(ctx context.Context, id string, p usecase.Profi
 	if err != nil {
 		return domain.User{}, fmt.Errorf("users: actualizar perfil: %w", err)
 	}
-	return d.toDomain(), nil
+	return r.userFrom(d)
 }
 
 // SwapPasswordHash updates Argon2 parameters only if the verified hash is still active.
@@ -335,6 +360,8 @@ func (r *UserRepo) Deactivate(ctx context.Context, id, anonymizedEmail string, n
 				{Key: "passwordHash", Value: ""}, {Key: "phone", Value: ""}, {Key: "suspendedUntil", Value: ""},
 				{Key: "role", Value: ""}, {Key: "ratingSum", Value: ""}, {Key: "ratingCount", Value: ""},
 				{Key: "emailVerifiedAt", Value: ""}, {Key: "credentialGeneration", Value: ""},
+				// Todo el material del segundo factor se borra con la cuenta (spec 019).
+				{Key: "mfa", Value: ""},
 			}},
 			{Key: "$inc", Value: bson.D{{Key: "version", Value: 1}}},
 		})

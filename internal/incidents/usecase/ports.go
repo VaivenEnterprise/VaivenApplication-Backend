@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/audit"
 	bookings "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/bookings/domain"
 	images "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/images/domain"
 	imgport "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/images/port"
@@ -63,6 +64,9 @@ type Deps struct {
 	Log      *slog.Logger
 	Now      func() time.Time // nil = time.Now
 	Location *time.Location   // nil = America/Mexico_City
+	// Audit registra el cierre, las notas y las lecturas de administración en la
+	// bitácora inmutable (spec 020, RF-03, RF-05); apagado (valor cero) no audita.
+	Audit audit.Guard
 }
 
 // Viewer es quien hace la petición.

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"regexp"
 	"syscall"
 	"time"
 
@@ -28,6 +29,7 @@ import (
 	assistantmongo "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/assistant/adapter/mongo"
 	assistantsearch "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/assistant/adapter/search"
 	assistantusecase "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/assistant/usecase"
+	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/audit"
 	authhttp "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/adapter/http"
 	authimages "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/adapter/imagedestroyer"
 	authmongo "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/adapter/mongo"
@@ -108,6 +110,10 @@ const (
 // Es la única variable global: el enlazador no puede asignar una constante.
 var version = devVersion
 
+// semver la inyecta el build con -ldflags "-X main.semver=..." (APP_SEMVER).
+// Es opcional: vacía en las compilaciones por commit.
+var semver string
+
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
@@ -131,7 +137,10 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	mc, err := mongodb.Connect(ctx, cfg.MongoURI, cfg.MongoConnectTimeout)
+	if cfg.DataTLSAllowPlaintext {
+		log.Warn("DATA_TLS_ALLOW_PLAINTEXT activo: MongoDB o Redis sin TLS; es temporal (spec 024)")
+	}
+	mc, err := mongodb.Connect(ctx, cfg.MongoURI, cfg.MongoConnectTimeout, mongodb.WithTLSCAFile(cfg.MongoTLSCAFile))
 	if err != nil {
 		return fmt.Errorf("no se pudo conectar a MongoDB: %w", err)
 	}
@@ -177,6 +186,15 @@ func run() error {
 		log.Warn("validación de campos opcionales no aplicada; aplícala con un usuario dbAdmin (docs/servicios.md)", "colecciones", optionals.Skipped)
 	}
 	userRepo := authmongo.NewUserRepo(db)
+	// Cifrado por campo del teléfono (spec 024, T031): con llave descifra lo ya
+	// cifrado; con PII_ENCRYPTION_ENABLED también cifra al escribir.
+	if cfg.Auth.PIIEncryptionKey != "" {
+		piiCipher, err := security.NewPIICipher(cfg.Auth.PIIEncryptionKey.Reveal(), cfg.Auth.PIIEncryptionKeyPrevious.Reveal())
+		if err != nil {
+			return fmt.Errorf("no se pudo configurar el cifrado de datos personales: %w", err)
+		}
+		userRepo.WithPIICipher(piiCipher, cfg.Auth.PIIEncryptionEnabled)
+	}
 	refreshRepo := authmongo.NewRefreshRepo(db)
 	emailRepo := authmongo.NewEmailChallengeRepo(db)
 	// Bandeja de salida de la baja de cuenta (spec 021): sus índices se crean
@@ -219,7 +237,7 @@ func run() error {
 	// que todas las réplicas la vean; sin Redis (solo en local), en memoria.
 	var revocations revocation.Store = redis.NewMemoryRevocations()
 	if cfg.Redis.Enabled() {
-		rc, err := redis.NewClient(cfg.Redis.URL.Reveal(), cfg.AppEnv)
+		rc, err := redis.NewClient(cfg.Redis.URL.Reveal(), cfg.AppEnv, redis.WithTLSCAFile(cfg.Redis.TLSCAFile))
 		if err != nil {
 			return fmt.Errorf("no se pudo configurar Redis: %w", err)
 		}
@@ -255,8 +273,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	deletionTx := adaptermongo.NewTxRunner(db)
+	// Bitácora de auditoría inmutable (spec 020, Fase 2).
+	auditGuard := newAuditGuard(db, deletionTx, log)
 	deletion := accountDeletion{
-		Tx: adaptermongo.NewTxRunner(db),
+		Audit: auditGuard,
+		Tx:    deletionTx,
 		Erasers: []authusecase.Eraser{
 			bookingsmongo.NewEraser(db),
 			itemsmongo.NewEraser(db),
@@ -356,7 +378,7 @@ func run() error {
 	}
 	// Pagos registrados y detección de retrasos (spec 009).
 	paymentsSvc, err := paymentsusecase.NewService(paymentsusecase.Deps{
-		Repo: paymentsRepo, Bookings: bookingRepo, Notifier: notifier, Log: log,
+		Repo: paymentsRepo, Bookings: bookingRepo, Notifier: notifier, Log: log, Audit: auditGuard,
 	})
 	if err != nil {
 		return err
@@ -370,7 +392,10 @@ func run() error {
 	}
 	// Calificaciones, incidencias y sanciones (spec 010). Las rutas de
 	// administración exigen el rol admin además de la sesión (CA-05).
-	requireAdmin := authhttp.RequireRole(authdomain.RoleAdmin, userRepo.ByID, log) // rol también contra la base (AUD-017)
+	// Rol también contra la base (AUD-017) y, con MFA_REQUIRED_FOR_ADMIN, sesión
+	// con segundo factor (amr «otp», spec 019).
+	requireAdmin := authhttp.RequireRole(authdomain.RoleAdmin, userRepo.ByID, log,
+		authhttp.WithMFARequired(cfg.Auth.MFARequiredForAdmin))
 	ratingsSvc, err := ratingsusecase.NewService(ratingsusecase.Deps{
 		Repo: ratingsRepo, Bookings: bookingRepo, Users: userRepo, Notifier: notifier, Log: log,
 	})
@@ -384,7 +409,7 @@ func run() error {
 		return err
 	}
 	incidentsSvc, err := incidentsusecase.NewService(incidentsusecase.Deps{
-		Repo: incidentsRepo, Bookings: bookingRepo, Images: imagesSvc, Users: userRepo, Notifier: notifier, Log: log,
+		Repo: incidentsRepo, Bookings: bookingRepo, Images: imagesSvc, Users: userRepo, Notifier: notifier, Log: log, Audit: auditGuard,
 	})
 	if err != nil {
 		return err
@@ -396,7 +421,7 @@ func run() error {
 		return err
 	}
 	sanctionsSvc, err := sanctionsusecase.NewService(sanctionsusecase.Deps{
-		Repo: sanctionsRepo, Incidents: incidentsRepo, Directory: userRepo, Admin: userRepo, Notifier: notifier, Log: log,
+		Repo: sanctionsRepo, Incidents: incidentsRepo, Directory: userRepo, Admin: userRepo, Notifier: notifier, Log: log, Audit: auditGuard,
 	})
 	if err != nil {
 		return err
@@ -421,7 +446,7 @@ func run() error {
 	}
 	reportsSvc, err := reportsusecase.NewService(reportsusecase.Deps{
 		Repo: reportsRepo, Items: itemsSvc, Messages: chatmongo.NewMessageReader(db),
-		Users: userRepo, Admin: userRepo, Notifier: notifier, Log: log,
+		Users: userRepo, Admin: userRepo, Notifier: notifier, Log: log, Audit: auditGuard,
 	})
 	if err != nil {
 		return err
@@ -527,6 +552,7 @@ func run() error {
 			Meta: handler.MetaInfo{
 				Name:        serviceName,
 				Version:     resolveVersion(version, cfg.AppVersion),
+				SemVer:      resolveSemver(semver, cfg.AppSemver),
 				Environment: cfg.AppEnv,
 				Features: handler.MetaFeatures{
 					AISuggestions:    cfg.AI.SuggestionsEnabled,
@@ -588,13 +614,14 @@ type accountDeletion struct {
 	Pending authusecase.PendingDeletions
 	Images  authusecase.ImageDestroyer
 	Notices authusecase.NoticeSender
+	Audit   audit.Guard
 }
 
 // newAuthModule arma el módulo de la spec 003: argon2id, JWT, casos de uso y
 // rutas, con el límite de register, login y refresh sobre el limitador común.
 // Devuelve también los servicios que procesan bajas y correo en segundo plano.
 func newAuthModule(cfg config.Config, log *slog.Logger, users *authmongo.UserRepo, refresh *authmongo.RefreshRepo, emailRepo *authmongo.EmailChallengeRepo, limiter ratelimit.Limiter, bookings authusecase.ActiveBookingChecker, revocations revocation.Store, deletion accountDeletion) (*authhttp.Module, *authusecase.Service, *authusecase.EmailService, error) {
-	jwt, err := security.NewJWT(cfg.Auth.AccessSecret.Reveal(), cfg.Auth.AccessTTL)
+	jwt, err := security.NewJWTWithKeys(cfg.Auth.JWTKeys(), cfg.Auth.AccessTTL)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("no se pudo configurar JWT: %w", err)
 	}
@@ -604,24 +631,42 @@ func newAuthModule(cfg config.Config, log *slog.Logger, users *authmongo.UserRep
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("no se pudo preparar argon2id: %w", err)
 	}
+	// Segundo factor TOTP (spec 019): sin MFA_ENCRYPTION_KEY (solo development y
+	// test) las rutas /me/mfa responden 503 y el login sigue como siempre.
+	var mfaStore authusecase.MFAStore
+	var mfaCipher authusecase.SecretCipher
+	if cfg.Auth.MFAEnabled() {
+		c, err := security.NewMFACipher(cfg.Auth.MFAEncryptionKey.Reveal(), cfg.Auth.MFAEncryptionKeyPrevious.Reveal())
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("no se pudo configurar el cifrado de MFA: %w", err)
+		}
+		mfaStore, mfaCipher = users, c
+	}
 	svc, err := authusecase.NewService(authusecase.Deps{
-		Users:        users,
-		Refresh:      refresh,
-		Hasher:       hasher,
-		Access:       jwt,
-		NewRefresh:   security.NewRefreshToken,
-		HashRefresh:  security.HashToken,
-		RefreshTTL:   cfg.Auth.RefreshTTL,
-		Bookings:     bookings,
-		Revocations:  revocations,
-		Events:       authhttp.SlogEvents{Log: log},
-		Tx:           deletion.Tx,
-		Erasers:      deletion.Erasers,
-		Jobs:         deletion.Jobs,
-		Pending:      deletion.Pending,
-		Images:       deletion.Images,
-		Notices:      deletion.Notices,
-		EmailErasure: authusecase.NewEmailErasure(emailRepo, cfg.SMTP.ChallengeSecret.Reveal()),
+		Users:                 users,
+		Refresh:               refresh,
+		Hasher:                hasher,
+		Access:                jwt,
+		NewRefresh:            security.NewRefreshToken,
+		HashRefresh:           security.HashToken,
+		RefreshTTL:            cfg.Auth.RefreshTTL,
+		Bookings:              bookings,
+		Revocations:           revocations,
+		Events:                authhttp.SlogEvents{Log: log},
+		Tx:                    deletion.Tx,
+		Audit:                 deletion.Audit,
+		Erasers:               deletion.Erasers,
+		Jobs:                  deletion.Jobs,
+		Pending:               deletion.Pending,
+		Images:                deletion.Images,
+		Notices:               deletion.Notices,
+		EmailErasure:          authusecase.NewEmailErasure(emailRepo, cfg.SMTP.ChallengeSecret.Reveal()),
+		MFA:                   mfaStore,
+		Cipher:                mfaCipher,
+		AdminMFARequired:      cfg.Auth.MFARequiredForAdmin,
+		Limiter:               limiter,
+		LimiterFallback:       redis.NewMemoryLimiter(),
+		MFAAttemptsPerAccount: cfg.Auth.MFAAttemptsPerAccount,
 	})
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("no se pudo crear el servicio de auth: %w", err)
@@ -753,6 +798,21 @@ func resolveVersion(injected, fromEnv string) string {
 		return injected
 	}
 	return fromEnv
+}
+
+// semverPattern acepta X.Y.Z con prerrelease y metadatos opcionales (semver.org).
+var semverPattern = regexp.MustCompile(`^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`)
+
+// resolveSemver prefiere la versión semántica inyectada por -ldflags y, si no
+// la hay, usa APP_SEMVER. Devuelve "" (campo omitido de /api/v1/meta) si
+// ninguna es un semver válido.
+func resolveSemver(injected, fromEnv string) string {
+	for _, c := range []string{injected, fromEnv} {
+		if semverPattern.MatchString(c) {
+			return c
+		}
+	}
+	return ""
 }
 
 // docsHandler devuelve Swagger UI si DOCS_ENABLED lo permite (development y
@@ -904,7 +964,7 @@ func newAIProvider(p config.Provider, opts aiopenai.Config) (aiGenerator, error)
 }
 
 // compressConfig devuelve la configuración de gzip si está activada
-// (HTTP_COMPRESSION_ENABLED; spec 018, C-08, propuesta).
+// (HTTP_COMPRESSION_ENABLED, true por omisión; spec 018, C-08).
 func compressConfig(enabled bool) *middleware.CompressConfig {
 	if !enabled {
 		return nil
@@ -913,12 +973,16 @@ func compressConfig(enabled bool) *middleware.CompressConfig {
 	return &c
 }
 
-// securityHeadersConfig activa HSTS solo en staging, que sirve HTTPS con un
-// certificado válido (spec 018, C-01, P-5): vigencia de un día, sin
-// subdominios ni preload. En producción no se envía sin autorización (B-8).
+// securityHeadersConfig activa HSTS en staging y producción cuando la API
+// sirve TLS (spec 018, C-01). La vigencia sale de HSTS_MAX_AGE (por omisión
+// 1 año en producción, con includeSubDomains, y 1 día en staging; cero la
+// desactiva). Sin TLS o en development y test no se envía nunca.
 func securityHeadersConfig(cfg config.Config) middleware.SecurityHeadersConfig {
-	if cfg.AppEnv == config.EnvStaging && cfg.TLS.Enabled() {
-		return middleware.SecurityHeadersConfig{HSTSMaxAge: middleware.HSTSStagingMaxAge}
+	if !cfg.TLS.Enabled() || (cfg.AppEnv != config.EnvStaging && cfg.AppEnv != config.EnvProduction) {
+		return middleware.SecurityHeadersConfig{}
 	}
-	return middleware.SecurityHeadersConfig{}
+	return middleware.SecurityHeadersConfig{
+		HSTSMaxAge:            cfg.Edge.HSTSMaxAge,
+		HSTSIncludeSubDomains: cfg.Edge.HSTSIncludeSubDomains,
+	}
 }

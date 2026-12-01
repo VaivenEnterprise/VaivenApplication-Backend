@@ -195,6 +195,9 @@ jobs:
         env:
           TRIVY_USERNAME: ${{ github.actor }}
           TRIVY_PASSWORD: ${{ github.token }}
+          # La imagen es de una sola arquitectura (vars.IMAGE_PLATFORM); en modo remoto
+          # Trivy busca linux/amd64 por omisión y falla con una imagen arm64 ya publicada.
+          TRIVY_PLATFORM: ${{ vars.IMAGE_PLATFORM || 'linux/amd64' }}
         with:
           version: v0.70.0
           image-ref: ${{ needs.prepare.outputs.image }}@${{ steps.digest.outputs.digest }}
@@ -209,6 +212,9 @@ jobs:
         env:
           TRIVY_USERNAME: ${{ github.actor }}
           TRIVY_PASSWORD: ${{ github.token }}
+          # La imagen es de una sola arquitectura (vars.IMAGE_PLATFORM); en modo remoto
+          # Trivy busca linux/amd64 por omisión y falla con una imagen arm64 ya publicada.
+          TRIVY_PLATFORM: ${{ vars.IMAGE_PLATFORM || 'linux/amd64' }}
         with:
           version: v0.70.0
           skip-setup-trivy: true
@@ -338,6 +344,7 @@ jobs:
           # Token del job (packages: read): caduca al terminar el job. Viaja dentro
           # del script (archivo 600, @archivo), nunca como argumento.
           PULL_TOKEN: ${{ github.token }}
+          SECRETS_SOURCE: ${{ vars.SECRETS_SOURCE || 'env' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -352,6 +359,11 @@ jobs:
                 "$TAG" "$IMAGE@$DIGEST" "$ACTOR" "$PULL_TOKEN"
               printf 'export COMPOSE_B64=%q HOOK_B64=%q\n' \
                 "$(base64 -w0 deploy/docker-compose.yml)" "$(base64 -w0 deploy/certbot-deploy-hook.sh)"
+            fi
+            # Key Vault (spec 024, fase 2): sin SECRETS_SOURCE (o con env) todo sigue igual.
+            printf 'export SECRETS_SOURCE=%q\n' "${SECRETS_SOURCE:-env}"
+            if [ "${SECRETS_SOURCE:-env}" = keyvault ] && [ "$MODE" = deploy ]; then
+              printf 'export KV_B64=%q\n' "$(tar -cz -C deploy kv-lib.sh kv-fetch.sh kv-import.sh kv-verify.sh | base64 -w0)"
             fi
             cat deploy/remote-deploy.sh
           } >"$payload"

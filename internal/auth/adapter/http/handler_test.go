@@ -37,6 +37,13 @@ type fakeService struct {
 	gotToken   string
 	gotPwd     string
 	gotReg     usecase.RegisterInput
+
+	// Segundo factor (spec 019).
+	loginResult usecase.AuthResult // si no es cero, Login lo devuelve
+	gotMFA      usecase.LoginMFAInput
+	gotCode     string
+	enrollment  usecase.MFAEnrollment
+	recovery    []string
 }
 
 var (
@@ -53,7 +60,30 @@ func (f *fakeService) Register(_ context.Context, in usecase.RegisterInput) (use
 }
 
 func (f *fakeService) Login(context.Context, usecase.LoginInput) (usecase.AuthResult, error) {
+	if f.loginResult.MFARequired {
+		return f.loginResult, f.err
+	}
 	return usecase.AuthResult{User: ana, Tokens: tokens}, f.err
+}
+
+func (f *fakeService) LoginMFA(_ context.Context, in usecase.LoginMFAInput) (usecase.AuthResult, error) {
+	f.gotMFA = in
+	return usecase.AuthResult{User: ana, Tokens: tokens}, f.err
+}
+
+func (f *fakeService) EnrollMFA(_ context.Context, id, pwd string) (usecase.MFAEnrollment, error) {
+	f.gotUserID, f.gotPwd = id, pwd
+	return f.enrollment, f.err
+}
+
+func (f *fakeService) ConfirmMFA(_ context.Context, id, code string) ([]string, error) {
+	f.gotUserID, f.gotCode = id, code
+	return f.recovery, f.err
+}
+
+func (f *fakeService) DisableMFA(_ context.Context, id, pwd, code string) error {
+	f.gotUserID, f.gotPwd, f.gotCode = id, pwd, code
+	return f.err
 }
 
 func (f *fakeService) Refresh(_ context.Context, token string) (usecase.Tokens, error) {
