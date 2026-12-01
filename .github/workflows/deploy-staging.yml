@@ -195,6 +195,9 @@ jobs:
         env:
           TRIVY_USERNAME: ${{ github.actor }}
           TRIVY_PASSWORD: ${{ github.token }}
+          # La imagen es de una sola arquitectura (vars.IMAGE_PLATFORM); en modo remoto
+          # Trivy busca linux/amd64 por omisión y falla con una imagen arm64 ya publicada.
+          TRIVY_PLATFORM: ${{ vars.IMAGE_PLATFORM || 'linux/amd64' }}
         with:
           version: v0.70.0
           image-ref: ${{ needs.prepare.outputs.image }}@${{ steps.digest.outputs.digest }}
@@ -209,6 +212,9 @@ jobs:
         env:
           TRIVY_USERNAME: ${{ github.actor }}
           TRIVY_PASSWORD: ${{ github.token }}
+          # La imagen es de una sola arquitectura (vars.IMAGE_PLATFORM); en modo remoto
+          # Trivy busca linux/amd64 por omisión y falla con una imagen arm64 ya publicada.
+          TRIVY_PLATFORM: ${{ vars.IMAGE_PLATFORM || 'linux/amd64' }}
         with:
           version: v0.70.0
           skip-setup-trivy: true
