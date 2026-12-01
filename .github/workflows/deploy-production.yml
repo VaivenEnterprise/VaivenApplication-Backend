@@ -321,6 +321,7 @@ jobs:
           REGISTRY_USER: ${{ github.actor }}
           # Token del job (packages: read): caduca al terminar el job.
           REGISTRY_TOKEN: ${{ github.token }}
+          SECRETS_SOURCE: ${{ vars.SECRETS_SOURCE_PRODUCTION || 'env' }}
           ONLY_VMS: ${{ env.AZURE_VM_NAMES }}
           DEPLOYED_FILE: ${{ runner.temp }}/deployed-vms
         shell: bash

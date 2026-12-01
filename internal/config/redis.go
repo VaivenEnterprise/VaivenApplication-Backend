@@ -6,6 +6,9 @@ import "strings"
 // La URL lleva la contraseña, por eso es un Secret.
 type Redis struct {
 	URL Secret
+	// TLSCAFile es la CA privada que firma el certificado de Redis (spec 024);
+	// exige REDIS_URL con rediss://.
+	TLSCAFile string
 }
 
 // Enabled indica si hay Redis configurado; sin él se usa la versión en memoria.
@@ -26,5 +29,5 @@ func loadRedis(r *reader, appEnv string) Redis {
 		// No se muestra el valor: puede llevar la contraseña.
 		r.fail("REDIS_URL", "debe empezar con redis:// o rediss://")
 	}
-	return Redis{URL: Secret(url)}
+	return Redis{URL: Secret(url), TLSCAFile: r.text("REDIS_TLS_CA_FILE", "")}
 }

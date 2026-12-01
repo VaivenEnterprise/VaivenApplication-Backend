@@ -135,7 +135,7 @@ func TestCompressSmallAndEmptyStayPlain(t *testing.T) {
 
 func TestCompressSecurityExclusions(t *testing.T) {
 	body := bigJSON()
-	for _, path := range []string{"/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/me", "/api/v1/uploads/signature", "/api/v1/bookings/abc/delivery/qr", "/api/v1/bookings/abc/return/qr", "/docs", "/docs/openapi.yaml"} {
+	for _, path := range []string{"/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/register", "/api/v1/auth/logout", "/api/v1/auth/email-verification/confirm", "/api/v1/auth/password-reset/confirm", "/api/v1/auth/mfa/verify", "/api/v1/me/mfa", "/api/v1/me/mfa/enroll", "/api/v1/me", "/api/v1/uploads/signature", "/api/v1/bookings/abc/delivery/qr", "/api/v1/bookings/abc/return/qr", "/docs", "/docs/openapi.yaml"} {
 		rec := do(jsonOut(200, body, nil), "POST", path, "gzip")
 		if rec.Header().Get("Content-Encoding") != "" || rec.Header().Get("Vary") != "" || !bytes.Equal(rec.Body.Bytes(), body) {
 			t.Errorf("%s no debe comprimirse", path)
@@ -260,5 +260,41 @@ func TestCompressHijack(t *testing.T) {
 	}
 	if cw.Unwrap() == nil {
 		t.Error("Unwrap")
+	}
+}
+
+func TestCompressNeverCompressesResponsesWithSessionSecrets(t *testing.T) {
+	body := bigJSON()
+	for _, hdr := range []map[string]string{
+		{"Set-Cookie": "sid=abc; HttpOnly; Secure"},
+		{"Authorization": "Bearer abc"},
+	} {
+		rec := do(jsonOut(200, body, hdr), "GET", "/api/v1/items", "gzip")
+		if rec.Header().Get("Content-Encoding") != "" || !bytes.Equal(rec.Body.Bytes(), body) {
+			t.Errorf("%v: no debe comprimirse", hdr)
+		}
+	}
+}
+
+func TestCompressVaryAndNoContentLength(t *testing.T) {
+	body := bigJSON()
+	rec := do(jsonOut(200, body, nil), "GET", "/api/v1/items", "gzip")
+	if rec.Header().Get("Content-Encoding") != "gzip" || rec.Header().Get("Vary") != "Accept-Encoding" || rec.Header().Get("Content-Length") != "" {
+		t.Errorf("cabeceras = %v", rec.Header())
+	}
+	// Sin Accept-Encoding: sin compresión, pero con Vary para las cachés.
+	rec = do(jsonOut(200, body, nil), "GET", "/api/v1/items", "")
+	if rec.Header().Get("Content-Encoding") != "" || rec.Header().Get("Vary") != "Accept-Encoding" {
+		t.Errorf("sin Accept-Encoding = %v", rec.Header())
+	}
+	// Por debajo del umbral no se comprime.
+	rec = do(jsonOut(200, []byte(`{"ok":true}`), nil), "GET", "/api/v1/items", "gzip")
+	if rec.Header().Get("Content-Encoding") != "" {
+		t.Error("bajo el umbral no se comprime")
+	}
+	// 304 sin cuerpo.
+	rec = do(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotModified) }), "GET", "/api/v1/items", "gzip")
+	if rec.Code != http.StatusNotModified || rec.Header().Get("Content-Encoding") != "" {
+		t.Errorf("304 = %d %v", rec.Code, rec.Header())
 	}
 }

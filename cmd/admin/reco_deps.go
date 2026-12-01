@@ -53,7 +53,7 @@ func (noCards) Cards(context.Context, string, []string) ([]searchusecase.CardVie
 }
 
 func mongoRecoDeps(ctx context.Context, cfg config.Config) (recoDeps, error) {
-	mc, err := mongodb.Connect(ctx, cfg.MongoURI, cfg.MongoConnectTimeout)
+	mc, err := mongodb.Connect(ctx, cfg.MongoURI, cfg.MongoConnectTimeout, mongodb.WithTLSCAFile(cfg.MongoTLSCAFile))
 	if err != nil {
 		return recoDeps{}, fmt.Errorf("conectar a MongoDB: %w", err)
 	}

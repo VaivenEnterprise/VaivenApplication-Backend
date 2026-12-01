@@ -7,6 +7,8 @@ on:
       - 'infra/**'
       - '.github/workflows/iac.yml'
       - 'scripts/verify-iac.mjs'
+      - 'scripts/psrule-iac.ps1'
+      - 'ps-rule.yaml'
       - 'scripts/verify-pilot-iac.mjs'
       - 'scripts/verify-ha-iac.mjs'
       - 'docs/infra.md'
@@ -71,9 +73,15 @@ jobs:
             VAIVEN_SSH_PUBLIC_KEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA ci' \
             bicep build-params infra/params/ha.bicepparam --no-restore --outfile "$output/ha-params.json"
           node scripts/verify-ha-iac.mjs "$output/ha.json" "$output/ha-params.json"
+      # SPEC-20 T052: PSRule for Azure (gratuito, modulo fijado en 1.47.0). Falla
+      # con reglas de nivel Error del pilar Security; riesgos aceptados en
+      # ps-rule.yaml (docs/seguridad/iac-riesgos-aceptados.md).
+      - name: PSRule for Azure (security gate)
+        shell: pwsh
+        run: ./scripts/psrule-iac.ps1 -ModuleVersion 1.47.0
       - name: Scan IaC source for secrets
         run: |
-          gitleaks dir --redact --no-banner infra
+          gitleaks dir --redact --no-banner --config .gitleaks.toml --gitleaks-ignore-path .gitleaksignore infra
           gitleaks dir --redact --no-banner .github/workflows/iac.yml
       - name: Publish local validation diagnostics
         if: always()

@@ -68,6 +68,14 @@ login:
       una cuenta dada de baja responde 401 con un mensaje genérico que no revela
       si el correo existe. Límites: 10 peticiones por minuto por IP (RF-07) y
       20 intentos por cuenta cada 15 minutos (429 con `Retry-After: 900`).
+
+      **Segundo factor (spec 019).** Si la cuenta tiene la verificación en dos
+      pasos activa y la contraseña es correcta, responde 200 con
+      `{ "mfaRequired": true, "mfaToken": "...", "expiresIn": 300 }` y **sin
+      tokens de sesión ni datos de la cuenta**. El cliente debe distinguir las
+      dos formas de 200 por `mfaRequired` y continuar con
+      `POST /auth/login/mfa`. Las cuentas sin el factor reciben la respuesta de
+      siempre.
     security: []
     parameters:
       - $ref: '../openapi.yaml#/components/parameters/RequestId'
@@ -82,14 +90,18 @@ login:
             password: una-contrasena-larga
     responses:
       '200':
-        description: Sesión iniciada.
+        description: |
+          Sesión iniciada (`AuthResult`) o, si la cuenta tiene la verificación en
+          dos pasos, el desafío `MfaChallenge` sin sesión.
         headers:
           X-Request-Id:
             $ref: '../openapi.yaml#/components/headers/X-Request-Id'
         content:
           application/json:
             schema:
-              $ref: '../openapi.yaml#/components/schemas/AuthResult'
+              oneOf:
+                - $ref: '../openapi.yaml#/components/schemas/AuthResult'
+                - $ref: '../openapi.yaml#/components/schemas/MfaChallenge'
       '400':
         $ref: '../openapi.yaml#/components/responses/ValidationFailed'
       '401':
@@ -436,6 +448,291 @@ confirmPasswordReset:
               const: no-store
       '400':
         $ref: '../openapi.yaml#/components/responses/ValidationFailed'
+      '429':
+        $ref: '../openapi.yaml#/components/responses/RateLimited'
+      '500':
+        $ref: '../openapi.yaml#/components/responses/InternalError'
+      '503':
+        $ref: '../openapi.yaml#/components/responses/ServiceUnavailable'
+
+loginMfa:
+  post:
+    tags: [auth]
+    operationId: loginMfa
+    summary: Segundo paso del inicio de sesión (TOTP)
+    description: |
+      Canjea el `mfaToken` de `POST /auth/login` y un código por la sesión
+      (spec 019, RF-05). `code` es el código de 6 dígitos de la app
+      autenticadora (ventana de ±1 paso de 30 s) o un código de recuperación
+      (`XXXX-XXXX-XXXX-XXXX`). El `mfaToken` es de un solo uso, vale 5 minutos
+      y se agota tras 5 códigos erróneos: entonces hay que volver a iniciar
+      sesión. Un código TOTP ya aceptado no se puede reutilizar dentro de su
+      ventana. Los tokens emitidos llevan `amr: ["pwd", "otp"]`.
+
+      Límites: 10 peticiones por minuto por IP y 10 intentos de código por
+      cuenta cada 15 minutos (429 con `Retry-After: 900`).
+    security: []
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/RequestId'
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/LoginMfaRequest'
+          example:
+            mfaToken: ejemplo-de-mfa-token
+            code: '123456'
+    responses:
+      '200':
+        description: Sesión iniciada.
+        headers:
+          X-Request-Id:
+            $ref: '../openapi.yaml#/components/headers/X-Request-Id'
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/AuthResult'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ValidationFailed'
+      '401':
+        description: |
+          El código no es correcto (`El código no es correcto.`; se puede
+          reintentar con el mismo `mfaToken`) o el `mfaToken` venció, ya se usó o
+          se agotó (`Tu verificación venció...`; hay que iniciar sesión de nuevo).
+        headers:
+          X-Request-Id:
+            $ref: '../openapi.yaml#/components/headers/X-Request-Id'
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Error'
+            example:
+              error:
+                code: unauthorized
+                message: El código no es correcto.
+                requestId: 43d4c7dbb802d8b3711c8f4163ffc823
+      '429':
+        $ref: '../openapi.yaml#/components/responses/RateLimited'
+      '503':
+        $ref: '../openapi.yaml#/components/responses/ServiceUnavailable'
+      '500':
+        $ref: '../openapi.yaml#/components/responses/InternalError'
+
+mfaTotp:
+  post:
+    tags: [cuenta]
+    operationId: enrollMfaTotp
+    summary: Iniciar la verificación en dos pasos (TOTP)
+    description: |
+      Genera un secreto TOTP (RFC 6238, SHA-1, 6 dígitos, 30 s) y lo devuelve
+      **una sola vez** como URI `otpauth://` para mostrarla como código QR
+      (spec 019, RF-01). Exige la contraseña, para que una sesión robada no
+      pueda poner un factor ajeno. El factor **no cuenta** hasta confirmarlo con
+      `POST /me/mfa/totp/confirm` en los 10 minutos siguientes; repetir esta
+      llamada antes de confirmar reemplaza el secreto pendiente. Disponible
+      también para una cuenta `admin` sin factor (es el camino para enrolarse
+      cuando las rutas `/admin/*` exigen el segundo factor).
+
+      El secreto se guarda cifrado y no vuelve a salir en ninguna respuesta.
+      Si el entorno no tiene configurada la llave de cifrado, responde 503.
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/RequestId'
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/MfaEnrollRequest'
+    responses:
+      '200':
+        description: Secreto pendiente de confirmar. No se almacena en el cliente.
+        headers:
+          X-Request-Id:
+            $ref: '../openapi.yaml#/components/headers/X-Request-Id'
+          Cache-Control:
+            schema:
+              type: string
+              const: no-store
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/MfaEnrollment'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ValidationFailed'
+      '401':
+        $ref: '../openapi.yaml#/components/responses/Unauthorized'
+      '403':
+        description: La contraseña no es correcta (403 y no 401, para que el móvil no lo confunda con una sesión vencida).
+        headers:
+          X-Request-Id:
+            $ref: '../openapi.yaml#/components/headers/X-Request-Id'
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Error'
+            example:
+              error:
+                code: forbidden
+                message: La contraseña no es correcta.
+                requestId: 43d4c7dbb802d8b3711c8f4163ffc823
+      '409':
+        description: La cuenta ya tiene la verificación en dos pasos activa.
+        headers:
+          X-Request-Id:
+            $ref: '../openapi.yaml#/components/headers/X-Request-Id'
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Error'
+            example:
+              error:
+                code: conflict
+                message: Ya tienes la verificación en dos pasos activada.
+                requestId: 43d4c7dbb802d8b3711c8f4163ffc823
+      '429':
+        $ref: '../openapi.yaml#/components/responses/RateLimited'
+      '500':
+        $ref: '../openapi.yaml#/components/responses/InternalError'
+      '503':
+        $ref: '../openapi.yaml#/components/responses/ServiceUnavailable'
+  delete:
+    tags: [cuenta]
+    operationId: disableMfaTotp
+    summary: Desactivar la verificación en dos pasos
+    description: |
+      Exige la contraseña **y** un código TOTP vigente o un código de
+      recuperación (spec 019, RF-07). Borra el secreto y los códigos de
+      recuperación. Una cuenta `admin` no puede desactivarla mientras el
+      entorno exija el segundo factor a la administración (403).
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/RequestId'
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/MfaDisableRequest'
+    responses:
+      '204':
+        description: Verificación en dos pasos desactivada.
+        headers:
+          X-Request-Id:
+            $ref: '../openapi.yaml#/components/headers/X-Request-Id'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ValidationFailed'
+      '401':
+        description: Sesión inválida, o el código no es correcto.
+        headers:
+          X-Request-Id:
+            $ref: '../openapi.yaml#/components/headers/X-Request-Id'
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Error'
+            example:
+              error:
+                code: unauthorized
+                message: El código no es correcto.
+                requestId: 43d4c7dbb802d8b3711c8f4163ffc823
+      '403':
+        description: La contraseña no es correcta, o es una cuenta de administración.
+        headers:
+          X-Request-Id:
+            $ref: '../openapi.yaml#/components/headers/X-Request-Id'
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Error'
+            example:
+              error:
+                code: forbidden
+                message: La contraseña no es correcta.
+                requestId: 43d4c7dbb802d8b3711c8f4163ffc823
+      '409':
+        description: La cuenta no tiene la verificación en dos pasos activa.
+        headers:
+          X-Request-Id:
+            $ref: '../openapi.yaml#/components/headers/X-Request-Id'
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Error'
+            example:
+              error:
+                code: conflict
+                message: No tienes la verificación en dos pasos activada.
+                requestId: 43d4c7dbb802d8b3711c8f4163ffc823
+      '429':
+        $ref: '../openapi.yaml#/components/responses/RateLimited'
+      '500':
+        $ref: '../openapi.yaml#/components/responses/InternalError'
+      '503':
+        $ref: '../openapi.yaml#/components/responses/ServiceUnavailable'
+
+mfaTotpConfirm:
+  post:
+    tags: [cuenta]
+    operationId: confirmMfaTotp
+    summary: Confirmar la verificación en dos pasos
+    description: |
+      Activa el factor con el primer código válido de la app autenticadora y
+      devuelve **una sola vez** los 10 códigos de recuperación (un solo uso
+      cada uno; solo se guarda su hash). La sesión actual conserva `amr:
+      ["pwd"]`: una cuenta `admin` debe volver a iniciar sesión con el código
+      para usar `/admin/*`.
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/RequestId'
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/MfaConfirmRequest'
+    responses:
+      '200':
+        description: Factor activado; guarda estos códigos en un lugar seguro.
+        headers:
+          X-Request-Id:
+            $ref: '../openapi.yaml#/components/headers/X-Request-Id'
+          Cache-Control:
+            schema:
+              type: string
+              const: no-store
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/MfaRecoveryCodes'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ValidationFailed'
+      '401':
+        description: Sesión inválida, o el código no es correcto.
+        headers:
+          X-Request-Id:
+            $ref: '../openapi.yaml#/components/headers/X-Request-Id'
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Error'
+            example:
+              error:
+                code: unauthorized
+                message: El código no es correcto.
+                requestId: 43d4c7dbb802d8b3711c8f4163ffc823
+      '409':
+        description: Ya está activa, o no hay una activación vigente (vence a los 10 minutos).
+        headers:
+          X-Request-Id:
+            $ref: '../openapi.yaml#/components/headers/X-Request-Id'
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Error'
+            example:
+              error:
+                code: conflict
+                message: No hay una activación en curso. Vuelve a comenzar.
+                requestId: 43d4c7dbb802d8b3711c8f4163ffc823
       '429':
         $ref: '../openapi.yaml#/components/responses/RateLimited'
       '500':
