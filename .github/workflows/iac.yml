@@ -81,7 +81,7 @@ jobs:
         run: ./scripts/psrule-iac.ps1 -ModuleVersion 1.47.0
       - name: Scan IaC source for secrets
         run: |
-          gitleaks dir --redact --no-banner infra
+          gitleaks dir --redact --no-banner --config .gitleaks.toml --gitleaks-ignore-path .gitleaksignore infra
           gitleaks dir --redact --no-banner .github/workflows/iac.yml
       - name: Publish local validation diagnostics
         if: always()
