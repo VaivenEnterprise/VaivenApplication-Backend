@@ -27,12 +27,14 @@ resource "betteruptime_monitor" "api" {
   confirmation_period = 60  # una caída breve no abre incidente
   recovery_period     = 180 # notifica la recuperación tras 3 min sanos
   verify_ssl          = true
-  ssl_expiration      = 14 # aviso 14 días antes de que venza el certificado
-  regions             = ["us"]
-  email               = true
-  push                = false # el plan gratuito solo incluye correo y Slack
-  sms                 = false # sin costo extra
-  call                = false
+  # Aviso de vencimiento del certificado: el plan gratuito de Better Stack no lo
+  # permite (422 «Please upgrade»); null = desactivado. Con plan de pago usa 14.
+  ssl_expiration = var.ssl_expiration_days
+  regions        = ["us"]
+  email          = true
+  push           = false # el plan gratuito solo incluye correo y Slack
+  sms            = false # sin costo extra
+  call           = false
 }
 
 # Latido del escaneo de alertas A1–A4: si security-alerts.yml deja de

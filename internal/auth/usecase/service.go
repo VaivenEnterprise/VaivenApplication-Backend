@@ -10,6 +10,14 @@ import (
 
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/audit"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/domain"
+	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/usecase/ratelimit"
+)
+
+// Métodos de autenticación del claim amr (RFC 8176); coinciden con
+// security.AMRPassword y security.AMROTP.
+const (
+	amrPassword = "pwd"
+	amrOTP      = "otp"
 )
 
 // Tokens son las credenciales que recibe el cliente (plan §2).
@@ -23,6 +31,11 @@ type Tokens struct {
 type AuthResult struct {
 	User   domain.User
 	Tokens Tokens
+	// MFARequired indica que la contraseña fue correcta pero falta el segundo
+	// factor: no hay tokens de sesión, solo MFAToken (spec 019, RF-05).
+	MFARequired  bool
+	MFAToken     string
+	MFAExpiresIn time.Duration
 }
 
 // Deps son las dependencias del Service.
@@ -57,6 +70,21 @@ type Deps struct {
 	// cerrado) y la reutilización de un refresh token (mejor esfuerzo). Apagado
 	// (valor cero) no audita.
 	Audit audit.Guard
+
+	// Segundo factor TOTP (spec 019). Con MFA o Cipher en nil el factor no está
+	// disponible: las rutas responden 503 y una cuenta que ya lo tenga no inicia
+	// sesión (falla cerrada).
+	MFA    MFAStore
+	Cipher SecretCipher
+	// AdminMFARequired impide que una cuenta admin desactive el factor.
+	AdminMFARequired bool
+	// Límite de intentos de código por cuenta (Redis con respaldo local). Sin
+	// Limiter no hay límite por cuenta (los hay por mfaToken y por IP).
+	Limiter         ratelimit.Limiter
+	LimiterFallback ratelimit.Limiter
+	// MFAAttemptsPerAccount son los intentos de código por cuenta cada 15 min
+	// (10 por defecto).
+	MFAAttemptsPerAccount int
 }
 
 // Service implementa los casos de uso de la cuenta.
@@ -82,6 +110,9 @@ func NewService(d Deps) (*Service, error) {
 	}
 	if d.NewFamilyID == nil {
 		d.NewFamilyID = randomID
+	}
+	if d.MFAAttemptsPerAccount <= 0 {
+		d.MFAAttemptsPerAccount = 10
 	}
 	// El señuelo lo calcula el Hasher al crearse (fuera de cualquier
 	// petición); sin él no se puede igualar el tiempo del login.
@@ -112,7 +143,10 @@ func (s *Service) now() time.Time {
 
 // issueSession emite un token de acceso y un refresh token de la familia
 // indicada (vacía = familia nueva, es decir, un inicio de sesión nuevo).
-func (s *Service) issueSession(ctx context.Context, u domain.User, familyID string) (Tokens, error) {
+//
+// mfa indica que la sesión pasó el segundo factor: el token lleva amr con
+// «otp» y la familia de refresh lo hereda.
+func (s *Service) issueSession(ctx context.Context, u domain.User, familyID string, mfa bool) (Tokens, error) {
 	if familyID == "" {
 		id, err := s.d.NewFamilyID()
 		if err != nil {
@@ -120,7 +154,11 @@ func (s *Service) issueSession(ctx context.Context, u domain.User, familyID stri
 		}
 		familyID = id
 	}
-	access, err := s.d.Access.IssueSessionForGeneration(u.ID, string(u.Role), familyID, u.CredentialGeneration)
+	amr := []string{amrPassword}
+	if mfa {
+		amr = append(amr, amrOTP)
+	}
+	access, err := s.d.Access.IssueSessionAMR(u.ID, string(u.Role), familyID, u.CredentialGeneration, amr)
 	if err != nil {
 		return Tokens{}, fmt.Errorf("auth: emitir token de acceso: %w", err)
 	}
@@ -136,6 +174,7 @@ func (s *Service) issueSession(ctx context.Context, u domain.User, familyID stri
 		ExpiresAt:            now.Add(s.d.RefreshTTL),
 		CreatedAt:            now,
 		CredentialGeneration: u.CredentialGeneration,
+		MFA:                  mfa,
 	}); err != nil {
 		return Tokens{}, fmt.Errorf("auth: guardar refresh token: %w", err)
 	}

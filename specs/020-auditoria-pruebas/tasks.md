@@ -165,3 +165,18 @@
   - Agente: `qa-go` / devsecops · Dueño: BE-B · Depende de: ninguna
   - Aceptación: job «Semgrep» (imagen `semgrep/semgrep` 1.100.0 fijada por digest, sin telemetría) en la puerta «Required checks»; 4 reglas con severidad ERROR: (a) sin `mongo`/`bson` en `internal/*/domain` ni `internal/*/usecase`; (b) heurística de owner-check (handler que lee `{id}` sin usar `viewer(r)`/`userID(r)`/`auth.UserID`/`auth.Role`); (c) sin `math/rand`; (d) sin claves tipo password/token/secret en logs `slog`; cero hallazgos vigentes (excepciones: perfil público `GET /users/{id}`, calificaciones públicas y datos sintéticos de `reco/domain/synth`, cada una con `nosemgrep` comentado)
   - Refs: pentest interno §6, OWASP A01
+
+- [x] **T054** [P] Regresiones de los pendientes manuales del pentest interno §6 (sin exploits ni escaneos)
+  - Archivos: `internal/search/adapter/http/nosqli_regression_test.go`, `internal/search/adapter/mongo/nosqli_regression_test.go`, `internal/items/adapter/http/nosqli_regression_test.go`, `internal/bookings/adapter/http/nosqli_regression_test.go`, `internal/reports/domain/nosqli_regression_test.go`, `internal/adapter/http/xss_regression_test.go`, `internal/auth/adapter/http/mass_assignment_regression_test.go`, `internal/bookings/usecase/mass_assignment_regression_test.go`, `internal/bookings/adapter/http/mass_assignment_regression_test.go`, `internal/payments/adapter/http/mass_assignment_regression_test.go`
+  - Agente: `qa-go` · Dueño: BE-B · Depende de: ninguna
+  - Aceptación: NoSQLi: filtros de `GET /items` y listados con `$ne`, `$gt`, `{"$regex"}` y sintaxis de corchetes dan 400 en campos enumerados o se tratan como literal (cadena o regex escapada y anclada); XSS almacenado: texto con `<script>` sale como JSON inerte con `Content-Type: application/json`, `nosniff` y CSP `default-src 'none'`, con `<` escapado; enumeración: id inexistente o mal formado en `GET /users/{id}` responde igual, y la cuenta eliminada solo muestra id, nombre genérico y fecha; lógica de negocio: el cliente no fija `acceptedTotalCents` (solo lo confirma, otro valor es `quote_changed` sin crear reserva), precio, estado, dueño ni pagos; `PATCH /me` y el registro ignoran rol/estado; reportar/confirmar pago ignora montos y etapa del cuerpo. Sin hallazgos reales.
+- [x] **T053** [P] ZAP con persona ADMIN (activo, 6 rutas) y baseline pasivo tras cada despliegue de staging
+  - Archivos: `scripts/zap-admin-active.sh`, `.github/workflows/zap-isolated.yml`, `.github/workflows/zap-staging.yml`
+  - Agente: `qa-go` / devsecops · Dueño: BE-B · Depende de: T006, T051
+  - Aceptación: `zap-isolated.yml` ejecuta, además de la persona de usuario y de las 2 lecturas pasivas de T051, un escaneo activo con la persona admin sintética sobre las 6 operaciones `/admin/*` (red interna sin salida) y falla si no se alcanzan las 6 o si hay una High sin excepción; `zap-staging.yml` corre el baseline solo pasivo contra `vars.STAGING_URL` tras cada «Deploy staging» exitoso (`workflow_run`), con puerta en High y rechazo de producción
+  - Refs: RF-18, pentest interno §6
+- [x] **T052** [P] Escaneo de IaC Bicep con PSRule for Azure (puerta de seguridad)
+  - Archivos: `ps-rule.yaml`, `scripts/psrule-iac.ps1`, `.github/workflows/iac.yml`, `docs/seguridad/iac-riesgos-aceptados.md`
+  - Agente: `qa-go` / devsecops · Dueño: BE-B · Depende de: ninguna
+  - Aceptación: paso «PSRule for Azure» (módulo 1.47.0 fijado, gratuito) en `iac.yml`; falla con reglas de nivel Error del pilar Security; riesgos aceptados (subred sin NAT, salida lateral del NSG, Trusted Launch en ARM, SSH por IP de administración) suprimidos con motivo y fecha de revisión; prueba negativa local sin supresiones falla con 2 reglas
+  - Refs: pentest interno §6
