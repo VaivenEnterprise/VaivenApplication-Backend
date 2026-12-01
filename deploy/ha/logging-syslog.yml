@@ -1,0 +1,20 @@
+# Capa opcional de logs (spec 024, fase 3): la API escribe por el driver syslog de Docker
+# (facility local1, etiqueta vaiven-api) y el Azure Monitor Agent la envía a Log Analytics
+# (regla de recolección de infra/modules/ha-observability.bicep). Reemplaza el driver
+# json-file de deploy/docker-compose.yml; `docker logs` sigue funcionando (registro local
+# doble de Docker) y el modo no bloqueante evita que un problema de logs detenga la API.
+#
+# Es OPT-IN: se instala como /opt/vaiven/<entorno>/docker-compose.logging.yml (runbook
+# docs/seguridad/observabilidad-runbook.md) y remote-deploy.sh la suma al compose solo si
+# existe. Borrar ese archivo y redesplegar vuelve al driver json-file. Requiere rsyslog
+# activo en la VM (Ubuntu lo trae) y Docker Compose con soporte de la etiqueta !override.
+services:
+  api:
+    logging: !override
+      driver: syslog
+      options:
+        syslog-address: "unixgram:///dev/log"
+        syslog-facility: local1
+        tag: vaiven-api
+        mode: non-blocking
+        max-buffer-size: 4m

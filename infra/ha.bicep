@@ -77,6 +77,9 @@ param keyVaultAdminObjectId string = ''
 @description('true solo durante la importación de los .env (VM1 recibe Secrets Officer). Volver a desplegar con false.')
 param keyVaultImportWindow bool = false
 
+@description('Correo que recibe las alertas de observabilidad (spec 024, fase 3). Vacío = sin destinatario.')
+param alertEmail string = ''
+
 var tags = {
   project: 'vaiven'
   purpose: 'two-vm-staging-production'
@@ -196,9 +199,32 @@ module keyVault './modules/ha-keyvault.bicep' = {
     vm2PrincipalId: vm2.outputs.principalId
     adminObjectId: keyVaultAdminObjectId
     importWindow: keyVaultImportWindow
+    // Auditoría del vault (AuditEvent) hacia el workspace de la fase 3.
+    logAnalyticsWorkspaceId: observability.outputs.workspaceId
   }
 }
 
+// Observabilidad de costo cero (spec 024, fase 3): último módulo.
+module observability './modules/ha-observability.bicep' = {
+  name: '${namePrefix}-observability'
+  params: {
+    namePrefix: namePrefix
+    location: location
+    tags: tags
+    vmNames: [
+      '${vm1Prefix}-vm'
+      '${vm2Prefix}-vm'
+    ]
+    balancerName: balancer.outputs.balancerName
+    alertEmail: alertEmail
+  }
+  dependsOn: [
+    vm1
+    vm2
+  ]
+}
+
+output logAnalyticsWorkspace string = observability.outputs.workspaceName
 output keyVaultName string = keyVault.outputs.vaultName
 output keyVaultUri string = keyVault.outputs.vaultUri
 output apiHost string = balancer.outputs.publicIpFqdn
