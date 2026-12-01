@@ -26,7 +26,7 @@ Casi todo lo de nivel bancario **cuesta dinero mensual**. Hoy la cuenta es la gr
 | # | Práctica (lista de 24) | Hoy | Qué falta | Fase |
 |---|---|---|---|---|
 | 11 | Bóveda de secretos | 0,5 | Key Vault con identidad administrada; fuera los `.env` con secretos en la VM | B |
-| 14 | MFA | 0 | TOTP, códigos de recuperación y *step-up* en operaciones sensibles | A |
+| 14 | MFA | 0,5 | TOTP y códigos de recuperación ya implementados para administración (spec 019, Fase 1, `mfa-administracion.md`); falta activarlo en los entornos y el *step-up* en operaciones sensibles | A |
 | 16 | Cabeceras, TLS y HSTS | 0,5 | HSTS en producción (y preload con dominio propio) | B / D |
 | 17 | Eventos y alertas | 0,5 | Recepción confirmada, suplente, guardia y simulacros | A |
 | 18 | Observabilidad | 0,5 | Registros centralizados (Log Analytics), tableros y reglas de alerta | C |

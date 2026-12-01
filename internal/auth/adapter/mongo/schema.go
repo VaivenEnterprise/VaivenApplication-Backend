@@ -91,6 +91,7 @@ func UsersSchema() bson.M {
 			"deletionPending":      bson.M{"bsonType": "bool"},
 			"emailVerifiedAt":      bson.M{"bsonType": "date"},
 			"credentialGeneration": bson.M{"bsonType": bson.A{"int", "long"}, "minimum": 0},
+			"mfa":                  mfaSchema(),
 		},
 		"anyOf": bson.A{
 			bson.M{
@@ -121,7 +122,34 @@ func RefreshTokensSchema() bson.M {
 			"usedAt":               bson.M{"bsonType": bson.A{"date", "null"}},
 			"revokedAt":            bson.M{"bsonType": bson.A{"date", "null"}},
 			"credentialGeneration": bson.M{"bsonType": bson.A{"int", "long"}, "minimum": 0},
+			"mfa":                  bson.M{"bsonType": "bool"},
 			"createdAt":            bson.M{"bsonType": "date"},
+		},
+	}
+}
+
+// mfaSchema describe el subdocumento mfa de users (spec 019). Todos sus campos
+// son opcionales y ninguno admite null: lo que no hay se omite, no se guarda
+// como null (verify-no-nulls).
+func mfaSchema() bson.M {
+	return bson.M{
+		"bsonType": "object",
+		"properties": bson.M{
+			"secret":    bson.M{"bsonType": "string", "minLength": 1},
+			"pending":   bson.M{"bsonType": "string", "minLength": 1},
+			"pendingAt": bson.M{"bsonType": "date"},
+			"enabledAt": bson.M{"bsonType": "date"},
+			"lastStep":  bson.M{"bsonType": bson.A{"int", "long"}, "minimum": 0},
+			"recovery":  bson.M{"bsonType": "array", "items": bson.M{"bsonType": "string", "minLength": 1}},
+			"challenges": bson.M{"bsonType": "array", "items": bson.M{
+				"bsonType": "object",
+				"required": bson.A{"hash", "expiresAt"},
+				"properties": bson.M{
+					"hash":      bson.M{"bsonType": "string", "minLength": 1},
+					"expiresAt": bson.M{"bsonType": "date"},
+					"attempts":  bson.M{"bsonType": bson.A{"int", "long"}, "minimum": 0},
+				},
+			}},
 		},
 	}
 }

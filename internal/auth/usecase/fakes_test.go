@@ -325,9 +325,12 @@ func (h *fakeHasher) Verify(ctx context.Context, pw, encoded string) (bool, erro
 // fakeAccess emite tokens de acceso legibles.
 type fakeAccess struct{ fail error }
 
-func (a fakeAccess) IssueSessionForGeneration(userID, role, _ string, _ int64) (string, error) {
+func (a fakeAccess) IssueSessionAMR(userID, role, _ string, _ int64, amr []string) (string, error) {
 	if a.fail != nil {
 		return "", a.fail
+	}
+	if len(amr) == 2 {
+		return "access:" + userID + ":" + role + ":otp", nil
 	}
 	return "access:" + userID + ":" + role, nil
 }
