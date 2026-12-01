@@ -27,6 +27,7 @@ func valid() env {
 		"CLOUDINARY_API_KEY":    "clave",
 		"CLOUDINARY_API_SECRET": "secreto",
 		"JWT_ACCESS_SECRET":     jwtSecret,
+		"MFA_ENCRYPTION_KEY":    mfaKey,
 	}
 }
 
@@ -60,6 +61,8 @@ func TestLoadDefaults(t *testing.T) {
 			RefreshTTL:              720 * time.Hour,
 			RateLimitPerMin:         10,
 			LoginAttemptsPerAccount: 20,
+			MFAEncryptionKey:        Secret(mfaKey),
+			MFAAttemptsPerAccount:   10,
 		},
 		Images: Images{MaxBytes: 5 * 1024 * 1024, SignaturesPerHour: 30},
 		Push:   Push{Enabled: false, URL: DefaultExpoPushURL},

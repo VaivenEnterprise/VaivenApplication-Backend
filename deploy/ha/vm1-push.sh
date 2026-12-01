@@ -4,6 +4,7 @@
 #
 #   bash vm1-push.sh setup <ip-VM1> <ip-VM2>   # se instala, escribe ha.env y crea la llave (imprime solo la PÚBLICA)
 #   bash vm1-push.sh cert                # copia el certificado de Let's Encrypt a VM2
+#   bash vm1-push.sh ca                  # copia la CA PÚBLICA de MongoDB y Redis a VM2 (spec 024)
 #   bash vm1-push.sh env staging         # copia /opt/vaiven/staging/.env adaptado a VM2
 #   bash vm1-push.sh env production
 #
@@ -13,7 +14,10 @@
 # El .env de VM2 es el de VM1 con MONGO_URI y REDIS_URL apuntando a la IP privada
 # de VM1 y los puertos publicados por deploy/ha/data-publish-*.yml; se usa
 # directConnection=true porque el replica set se anunció como «mongo:27017», un
-# nombre que solo existe dentro de la red de Compose de VM1. Nunca imprime valores.
+# nombre que solo existe dentro de la red de Compose de VM1. Con TLS interno (spec 024)
+# REDIS_URL ya viene como rediss://usuario:contraseña@redis:6379 y se conserva el
+# esquema y el usuario; MONGO_TLS_CA_FILE y REDIS_TLS_CA_FILE pasan sin cambio (la
+# CA pública llega con «ca»). La clave de la CA nunca sale de VM1. Nunca imprime valores.
 set -euo pipefail
 
 HA_DIR=/opt/vaiven/ha
@@ -61,6 +65,13 @@ case "${1:-}" in
         fi
         tar -c -h -C "$SRC" fullchain.pem privkey.pem | vm2 cert
         ;;
+    ca)
+        CA=/opt/vaiven/ca-public/ca.crt
+        [ -f "$CA" ] || die "no existe $CA (ejecuta deploy/ha/tls-init.sh init)"
+        # Solo el certificado público: la clave está en /opt/vaiven/tls-private, que no se toca.
+        openssl x509 -in "$CA" -noout >/dev/null 2>&1 || die "$CA no es un certificado"
+        vm2 ca <"$CA"
+        ;;
     env)
         ENVNAME=${2:-}
         case "$ENVNAME" in
@@ -73,10 +84,10 @@ case "${1:-}" in
         # Solo se reescriben el host y los parámetros de conexión; el resto va igual.
         sed -E \
             -e "s#^(MONGO_URI=mongodb://[^@]+@)mongo:27017/([^?]+)\?.*authSource=([^&]+).*#\1$VM1:$PORT_M/\2?directConnection=true\&authSource=\3#" \
-            -e "s#^(REDIS_URL=redis://[^@]*@)redis:6379#\1$VM1:$PORT_R#" \
+            -e "s#^(REDIS_URL=rediss?://[^@]*@)redis:6379#\1$VM1:$PORT_R#" \
             "$SRCENV" | vm2 "env $ENVNAME"
         ;;
     *)
-        die "uso: $0 setup | cert | env <staging|production>"
+        die "uso: $0 setup | cert | ca | env <staging|production>"
         ;;
 esac

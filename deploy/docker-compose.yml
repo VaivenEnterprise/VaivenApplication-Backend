@@ -37,6 +37,10 @@ services:
       - "${API_PORT:?falta API_PORT}:8443"
     volumes:
       - /opt/vaiven/certs:/certs:ro
+      # CA pública de MongoDB y Redis (spec 024). La API la usa solo si el .env define
+      # MONGO_TLS_CA_FILE / REDIS_TLS_CA_FILE (=/tls/ca.crt). La clave de la CA vive
+      # solo en VM1 y no está en este directorio.
+      - /opt/vaiven/ca-public:/tls:ro
     networks:
       - base
     # Endurecimiento: sistema de archivos de solo lectura y sin privilegios.

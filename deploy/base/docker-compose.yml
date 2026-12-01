@@ -8,7 +8,7 @@
 # Cómo se arranca (en la VM, con el .env real):
 #   docker compose --env-file /opt/vaiven/.env -f deploy/base/docker-compose.yml up -d
 # Se inicializa el replica set una sola vez (T006), dentro del contenedor y autenticado como root:
-#   docker compose --env-file /opt/vaiven/.env -f deploy/base/docker-compose.yml exec mongo mongosh -u root -p --authenticationDatabase admin --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"mongo:27017"}]})'
+#   docker compose --env-file /opt/vaiven/.env -f deploy/base/docker-compose.yml exec mongo mongosh --tls --tlsCAFile /etc/mongo/tls/ca.crt -u root -p --authenticationDatabase admin --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"mongo:27017"}]})'
 # -p sin valor pide la contraseña por teclado (no queda en historial); se usa "mongo:27017" y no "localhost" porque la API se conecta por la red de Compose.
 networks:
   vaiven-net:
@@ -34,8 +34,11 @@ services:
     #   $ openssl rand -base64 756 > /opt/vaiven/secrets/mongo-keyfile
     #   $ chmod 400 /opt/vaiven/secrets/mongo-keyfile
     #   $ chown 999:999 /opt/vaiven/secrets/mongo-keyfile
+    # TLS (spec 024): certificado de servidor y CA de staging, generados en VM1 por
+    # deploy/ha/tls-init.sh. La clave de la CA no está aquí (nunca sale de VM1).
     volumes:
       - /opt/vaiven/secrets/mongo-keyfile:/etc/mongo/keyfile:ro
+      - /opt/vaiven/tls-private/staging/mongo:/etc/mongo/tls:ro
       - vaiven-mongo-data:/data/db
     # Límites de memoria / CPU para VM de ~1 GiB + 2 GiB swap:
     #   - 400 MiB de RAM máximo para el contenedor MongoDB.
@@ -50,7 +53,7 @@ services:
           memory: 256M
     # Healthcheck: mongo está vivo (usando mongosh --quiet).
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      test: ["CMD", "mongosh", "--quiet", "--tls", "--tlsCAFile", "/etc/mongo/tls/ca.crt", "--eval", "db.adminCommand('ping').ok"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -64,6 +67,16 @@ services:
       - --bind_ip_all
       - --keyFile
       - /etc/mongo/keyfile
+      # Solo TLS (spec 024, H4): la API de VM1 por «mongo» y la de VM2 por la IP
+      # privada de VM1 comparten el mismo certificado (SAN). Sin certificado de
+      # cliente: la autenticación sigue siendo usuario y contraseña.
+      - --tlsMode
+      - requireTLS
+      - --tlsCertificateKeyFile
+      - /etc/mongo/tls/server.pem
+      - --tlsCAFile
+      - /etc/mongo/tls/ca.crt
+      - --tlsAllowConnectionsWithoutCertificates
       - --wiredTigerCacheSizeGB
       - "0.25"
     # Rotación de registros (spec 013, RF-13).
@@ -84,10 +97,33 @@ services:
     restart: unless-stopped
     # Contraseña desde .env: REDIS_PASSWORD. No se escribe en claro en YAML.
     # Usamos un comando wrapper para enmascarar la contraseña (patrón $$ para shell).
+    # Spec 024 (H4): solo `tls-port` (port 0 apaga el puerto en claro) y un ACL con
+    # un usuario por entorno y sin `default` (lo escribe deploy/ha/tls-init.sh con
+    # el hash de REDIS_PASSWORD; ya no hay --requirepass).
     command:
-      - sh
-      - -c
-      - exec redis-server --requirepass "$$REDIS_PASSWORD" --maxmemory 128mb --maxmemory-policy allkeys-lru
+      - redis-server
+      - --port
+      - "0"
+      - --tls-port
+      - "6379"
+      - --tls-cert-file
+      - /etc/redis/tls/server.crt
+      - --tls-key-file
+      - /etc/redis/tls/server.key
+      - --tls-ca-cert-file
+      - /etc/redis/tls/ca.crt
+      - --tls-auth-clients
+      - "no"
+      - --tls-protocols
+      - TLSv1.2 TLSv1.3
+      - --aclfile
+      - /etc/redis/tls/users.acl
+      - --maxmemory
+      - 128mb
+      - --maxmemory-policy
+      - allkeys-lru
+    volumes:
+      - /opt/vaiven/tls-private/staging/redis:/etc/redis/tls:ro
     # Política de memoria: allkeys-lru (elimina claves menos recientes cuando
     # se alcanza el límite) para no rechazar peticiones por falta de memoria.
     # El límite del contenedor (192M) es mayor que maxmemory (128mb) para
@@ -96,7 +132,7 @@ services:
       - /opt/vaiven/.env
     # Healthcheck: redis responde PONG (autenticado con la contraseña).
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      test: ["CMD-SHELL", "redis-cli --tls --cacert /etc/redis/tls/ca.crt --user vaiven_staging -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
       interval: 10s
       timeout: 5s
       retries: 5
