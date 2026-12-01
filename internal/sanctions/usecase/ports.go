@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/audit"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/notify"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/sanctions/domain"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/users"
@@ -37,6 +38,9 @@ type Deps struct {
 	Notifier notify.Notifier
 	Log      *slog.Logger
 	Now      func() time.Time // nil = time.Now
+	// Audit registra la sanción en la bitácora inmutable dentro de la misma
+	// transacción (spec 020, RF-05); apagado (valor cero) no audita.
+	Audit audit.Guard
 }
 
 // EventApplied es el tipo del aviso de sanción aplicada (RF-10).

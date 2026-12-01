@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/audit"
 	chat "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/chat/domain"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/items/port"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/notify"
@@ -56,6 +57,9 @@ type Deps struct {
 	Notifier notify.Notifier
 	Log      *slog.Logger
 	Now      func() time.Time // nil = time.Now
+	// Audit registra la resolución en la bitácora inmutable, en la misma
+	// transacción que la acción (spec 020, RF-03, RF-05); apagado no audita.
+	Audit audit.Guard
 }
 
 // View es un reporte listo para responder: quien reportó y un resumen de lo

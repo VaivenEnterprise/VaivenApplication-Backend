@@ -61,9 +61,9 @@
   - Aceptación: un tercero recibe 404 (sin token) en `POST /bookings/{id}/delivery/qr`, `POST /bookings/{id}/return/qr` y `GET /bookings/{id}/return` con datos reales; `POST return/qr` con prueba unitaria propia; `GET return` con 200 en integración; `POST payments/{stage}/confirm` con etapa y cuerpo inválidos (unitaria y con datos reales) y confirmación concurrente en la que solo una gana
   - **Hecho (2026-11-28):** unitarias en verde con `-race`; las de integración compilan y las ejecuta el CI (Testcontainers no arranca en el equipo local).
 
-## Fase 2 — bitácora inmutable (BLOQUEADA hasta fusionar la spec 021)
+## Fase 2 — bitácora inmutable (desbloqueada: la spec 021 ya está en `develop`)
 
-> Condición de desbloqueo: la spec 021 fusionada en `develop`, para partir de sus repositorios y esquemas. No empezar antes.
+> T008 (PR #156) y T009 (PR #161) ya estaban en `develop`; T010 a T012 se construyen encima en la rama `feat/SPEC-20-Fase-2` (2026-11-30).
 
 - [x] **T008** Dominio y puerto de auditoría con cadena de hash
   - Archivos: `internal/audit/` (`entry.go`, `chain.go`, `recorder.go` y pruebas)
@@ -72,29 +72,32 @@
   - Verificado localmente: SHA-256 contrastado con un vector independiente, UTC en milisegundos, entradas inválidas rechazadas, 100 % de cobertura del paquete, `go vet`, lint del paquete y suite unitaria en verde. La persistencia y su activación corresponden a tareas posteriores.
   - Refs: RF-02 a RF-04
 
-- [ ] **T009** Repositorio MongoDB de `audit_log` (solo insertar) y permisos
+- [x] **T009** Repositorio MongoDB de `audit_log` (solo insertar) y permisos
   - Archivos: `internal/audit/adapter/mongo/` (repositorio, índices únicos en `seq` y `prevHash`, esquema), `docs/servicios.md` (rol de solo insertar y leer)
   - Agente: `modelador-mongo` · Dueño: BE-B · Depende de: T008
   - Aceptación: RF-01, CA-05, CA-06; inserción con reintento por clave duplicada, íntegra con dos réplicas a la vez; el usuario de la API no puede actualizar ni borrar (prueba de integración)
   - Refs: RF-01, RF-02
 
-- [ ] **T010** Instrumentar las acciones auditadas (fallo cerrado)
+- [x] **T010** Instrumentar las acciones auditadas (fallo cerrado)
   - Archivos: casos de uso de administración, sanciones, incidencias, pagos y cuenta (con BE-A), sin cambiar el contrato
   - Agente: `dev-go` · Dueño: BE-B con BE-A · Depende de: T009
   - Aceptación: RF-03, RF-05, CA-01; cada acción del catálogo deja su registro; si no se puede escribir, la operación falla con 503 sin efectos; evento de seguridad al fallar; medición de latencia (≤ 10 ms orientativo)
   - Refs: RF-03, RF-05, RNF-04
+  - **Hecho (2026-11-30):** `audit.Guard` (`internal/audit/guard.go`) une el puerto `Recorder` con `TxRunner`: la acción y su entrada van en UNA transacción y, si la entrada no se puede escribir, la operación responde 503 sin efectos y emite el evento `audit.write_failed`. Instrumentadas `sanction.apply`, `incident.close`, `admin.incident.note.add`, `admin.report.resolve`, `payment.report`, `payment.confirm` (misma transacción que el cambio), `account.delete` (dentro de la transacción de la baja), `admin.personal_data.read` (detalle de incidencia por un administrador) y, como eventos de seguridad críticos, `auth.admin_login` (fallo cerrado) y `auth.refresh_reuse` (mejor esfuerzo); estas dos se agregan al catálogo cerrado y al validador. Actor y objetivo son siempre ids de 24 hexadecimales. Sin cambios de contrato. Los avisos de `reports.Resolve` salen tras confirmar la transacción. Pendiente: `sanction.lift` (no existe la ruta) y los cambios de correo, contraseña y MFA (no pasan por esta Fase). Revisión de BE-A de las rutas de cuenta y pagos.
 
-- [ ] **T011** `cmd/admin audit-verify`
+- [x] **T011** `cmd/admin audit-verify`
   - Archivos: `cmd/admin/` (subcomando y pruebas)
   - Agente: `dev-go` · Dueño: BE-B · Depende de: T009
   - Aceptación: RF-06, RF-08, CA-02 a CA-04; código 0 con cadena íntegra (total y hash de cabeza); código ≠ 0 con registro modificado, eliminado, insertado a mano o cadena cortada, indicando posición e identificador; `--export-head` y `--head` detectan un borrado de la cola
   - Refs: RF-06, RF-08
+  - **Hecho (2026-11-30):** `cmd/admin audit-verify [--head HASH] [--export-head]` (`audit_verify.go`, verificador puro en `internal/audit/verify.go` que recalcula con `NewLink`, la misma función del escritor): solo lectura, salida 0/1/2, imprime solo `seq`, id y tipo de ruptura. Detecta modificado, eliminado, duplicado, reordenado, insertado a mano, cadena cortada, documento ilegible y cola borrada (con ancla). Añadido `cmd/admin audit-provision` (validador estricto e índices únicos con un usuario dbAdmin, antes de desplegar). Unitarias (cobertura de `internal/audit` 100 %) e integración con MongoDB real.
 
-- [ ] **T012** Retención y verificación periódica
+- [x] **T012** Retención y verificación periódica
   - Archivos: `docs/seguridad/` (política de 12 meses), flujo de CI de verificación contra una base de pruebas
   - Agente: `spec-writer` · Dueño: BE-B · Depende de: T011
   - Aceptación: RF-07; retención de 12 meses documentada; la CI ejecuta la verificación y falla si hay manipulación
   - Refs: RF-07
+  - **Hecho (2026-11-30):** retención de 12 meses sin TTL en `docs/servicios.md` §11 y `docs/seguridad/respuesta-incidentes.md`. Verificación en la CI: `TestIntegrationVerifyDetectsTampering` y `TestIntegrationAuditVerifyCommand` (job de integración de `ci.yml`) fallan si la manipulación deja de detectarse. La verificación contra staging es manual y con ancla (no hay secretos de MongoDB en la CI).
 
 - [x] **T018** [P] Pruebas de límite de tasa directas y cotas del contrato al día
   - Archivos: `internal/auth/adapter/http/email_ratelimit_test.go`, `internal/reco/adapter/http/read_ratelimit_test.go`, `cmd/api/routes_security_test.go`
@@ -163,6 +166,15 @@
   - Aceptación: job «Semgrep» (imagen `semgrep/semgrep` 1.100.0 fijada por digest, sin telemetría) en la puerta «Required checks»; 4 reglas con severidad ERROR: (a) sin `mongo`/`bson` en `internal/*/domain` ni `internal/*/usecase`; (b) heurística de owner-check (handler que lee `{id}` sin usar `viewer(r)`/`userID(r)`/`auth.UserID`/`auth.Role`); (c) sin `math/rand`; (d) sin claves tipo password/token/secret en logs `slog`; cero hallazgos vigentes (excepciones: perfil público `GET /users/{id}`, calificaciones públicas y datos sintéticos de `reco/domain/synth`, cada una con `nosemgrep` comentado)
   - Refs: pentest interno §6, OWASP A01
 
+- [x] **T054** [P] Regresiones de los pendientes manuales del pentest interno §6 (sin exploits ni escaneos)
+  - Archivos: `internal/search/adapter/http/nosqli_regression_test.go`, `internal/search/adapter/mongo/nosqli_regression_test.go`, `internal/items/adapter/http/nosqli_regression_test.go`, `internal/bookings/adapter/http/nosqli_regression_test.go`, `internal/reports/domain/nosqli_regression_test.go`, `internal/adapter/http/xss_regression_test.go`, `internal/auth/adapter/http/mass_assignment_regression_test.go`, `internal/bookings/usecase/mass_assignment_regression_test.go`, `internal/bookings/adapter/http/mass_assignment_regression_test.go`, `internal/payments/adapter/http/mass_assignment_regression_test.go`
+  - Agente: `qa-go` · Dueño: BE-B · Depende de: ninguna
+  - Aceptación: NoSQLi: filtros de `GET /items` y listados con `$ne`, `$gt`, `{"$regex"}` y sintaxis de corchetes dan 400 en campos enumerados o se tratan como literal (cadena o regex escapada y anclada); XSS almacenado: texto con `<script>` sale como JSON inerte con `Content-Type: application/json`, `nosniff` y CSP `default-src 'none'`, con `<` escapado; enumeración: id inexistente o mal formado en `GET /users/{id}` responde igual, y la cuenta eliminada solo muestra id, nombre genérico y fecha; lógica de negocio: el cliente no fija `acceptedTotalCents` (solo lo confirma, otro valor es `quote_changed` sin crear reserva), precio, estado, dueño ni pagos; `PATCH /me` y el registro ignoran rol/estado; reportar/confirmar pago ignora montos y etapa del cuerpo. Sin hallazgos reales.
+- [x] **T053** [P] ZAP con persona ADMIN (activo, 6 rutas) y baseline pasivo tras cada despliegue de staging
+  - Archivos: `scripts/zap-admin-active.sh`, `.github/workflows/zap-isolated.yml`, `.github/workflows/zap-staging.yml`
+  - Agente: `qa-go` / devsecops · Dueño: BE-B · Depende de: T006, T051
+  - Aceptación: `zap-isolated.yml` ejecuta, además de la persona de usuario y de las 2 lecturas pasivas de T051, un escaneo activo con la persona admin sintética sobre las 6 operaciones `/admin/*` (red interna sin salida) y falla si no se alcanzan las 6 o si hay una High sin excepción; `zap-staging.yml` corre el baseline solo pasivo contra `vars.STAGING_URL` tras cada «Deploy staging» exitoso (`workflow_run`), con puerta en High y rechazo de producción
+  - Refs: RF-18, pentest interno §6
 - [x] **T052** [P] Escaneo de IaC Bicep con PSRule for Azure (puerta de seguridad)
   - Archivos: `ps-rule.yaml`, `scripts/psrule-iac.ps1`, `.github/workflows/iac.yml`, `docs/seguridad/iac-riesgos-aceptados.md`
   - Agente: `qa-go` / devsecops · Dueño: BE-B · Depende de: ninguna

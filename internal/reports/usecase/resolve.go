@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/audit"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/notify"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/reports/domain"
 )
@@ -40,19 +41,42 @@ func (s *Service) Resolve(ctx context.Context, adminID, reportID, action, note s
 	if err := domain.CheckAction(act, rep.TargetType); err != nil {
 		return View{}, err
 	}
-	switch act {
-	case domain.ActionHideItem:
-		if err := s.hideItem(ctx, rep); err != nil {
-			return View{}, err
+	// La acción (ocultar, suspender), el cierre del reporte y su registro de
+	// auditoría van en una sola transacción (spec 020, RF-05); los avisos salen
+	// solo tras confirmarla, porque la función puede repetirse. La nota de la
+	// resolución nunca entra en la bitácora (RF-04).
+	var (
+		done    domain.Report
+		notices []func(context.Context)
+	)
+	at := s.now()
+	err = s.d.Audit.Do(ctx, adminID, audit.AdminResolveReport, func(tx context.Context) (string, error) {
+		notices = notices[:0]
+		var notice func(context.Context)
+		var err error
+		switch act {
+		case domain.ActionHideItem:
+			notice, err = s.hideItem(tx, rep)
+		case domain.ActionSuspendUser:
+			notice, err = s.suspendUser(tx, rep)
 		}
-	case domain.ActionSuspendUser:
-		if err := s.suspendUser(ctx, rep); err != nil {
-			return View{}, err
+		if err != nil {
+			return "", err
 		}
-	}
-	done, err := s.d.Repo.Resolve(ctx, rep.ID, act.Resolve(), domain.Resolution{Action: act, Note: n, ByAdminID: adminID, At: s.now()})
+		if notice != nil {
+			notices = append(notices, notice)
+		}
+		done, err = s.d.Repo.Resolve(tx, rep.ID, act.Resolve(), domain.Resolution{Action: act, Note: n, ByAdminID: adminID, At: at})
+		if err != nil {
+			return "", err
+		}
+		return rep.ID, nil
+	})
 	if err != nil {
 		return View{}, err
+	}
+	for _, send := range notices {
+		send(ctx) // el ctx de la petición, no el de la transacción ya cerrada
 	}
 	views, err := s.views(ctx, []domain.Report{done})
 	if err != nil {
@@ -61,34 +85,37 @@ func (s *Service) Resolve(ctx context.Context, adminID, reportID, action, note s
 	return views[0], nil
 }
 
-func (s *Service) hideItem(ctx context.Context, rep domain.Report) error {
+// hideItem bloquea el objeto y devuelve el aviso a su dueño, que el llamador
+// envía tras confirmar la transacción con el contexto de la petición (nil si no hay a quién avisar).
+func (s *Service) hideItem(ctx context.Context, rep domain.Report) (func(context.Context), error) {
 	snap, err := s.d.Items.Snapshot(ctx, rep.TargetID)
 	if err != nil {
 		if mapNotFound(err) == domain.ErrTargetNotFound {
 			// El objeto ya no existe (su dueña se dio de baja, spec 021, R-03): no
 			// hay nada que ocultar ni a quién avisar, y el reporte se cierra.
-			return nil
+			return nil, nil
 		}
-		return err
+		return nil, err
 	}
 	if err := s.d.Items.Block(ctx, rep.TargetID); err != nil {
-		return mapNotFound(err)
+		return nil, mapNotFound(err)
 	}
-	s.notify(ctx, snap.OwnerID, notify.TypeContentRemoved, map[string]string{"itemId": rep.TargetID})
-	return nil
+	return func(after context.Context) {
+		s.notify(after, snap.OwnerID, notify.TypeContentRemoved, map[string]string{"itemId": rep.TargetID})
+	}, nil
 }
 
-func (s *Service) suspendUser(ctx context.Context, rep domain.Report) error {
+// suspendUser suspende a la persona y devuelve su aviso (se envía tras confirmar).
+func (s *Service) suspendUser(ctx context.Context, rep domain.Report) (func(context.Context), error) {
 	offender, err := s.offender(ctx, rep)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	until := s.now().Add(domain.SuspensionDays * 24 * time.Hour)
 	if err := s.d.Admin.Suspend(ctx, offender, until); err != nil {
-		return mapNotFound(err)
+		return nil, mapNotFound(err)
 	}
-	s.notify(ctx, offender, notify.TypeSanctionApplied, nil)
-	return nil
+	return func(after context.Context) { s.notify(after, offender, notify.TypeSanctionApplied, nil) }, nil
 }
 
 // offender es la persona a la que apunta el reporte.
