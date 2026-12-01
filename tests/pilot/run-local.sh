@@ -37,6 +37,7 @@ printf '%s\n' \
   "MONGO_DB=vaiven_pilot" \
   "REDIS_URL=redis://:local-pilot-pass@redis:6379/0" \
   "JWT_ACCESS_SECRET=$(openssl rand -hex 32)" \
+  "MFA_ENCRYPTION_KEY=$(openssl rand -hex 32)" \
   "TLS_CERT_FILE=/certs/no-usar" | rewrite_env >"$PKI_DIR/api.env"
 grep -q '127.0.0.1:27017' "$PKI_DIR/api.env" && grep -q 'directConnection=true' "$PKI_DIR/api.env"
 
