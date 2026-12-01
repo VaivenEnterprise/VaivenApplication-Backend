@@ -44,7 +44,7 @@ type adminFactory func(ctx context.Context, cfg config.Config) (adminDeps, error
 
 // mongoAdminDeps es la adminFactory real: MongoDB, índices y argon2id.
 func mongoAdminDeps(ctx context.Context, cfg config.Config) (adminDeps, error) {
-	mc, err := mongodb.Connect(ctx, cfg.MongoURI, cfg.MongoConnectTimeout)
+	mc, err := mongodb.Connect(ctx, cfg.MongoURI, cfg.MongoConnectTimeout, mongodb.WithTLSCAFile(cfg.MongoTLSCAFile))
 	if err != nil {
 		return adminDeps{}, fmt.Errorf("conectar a MongoDB: %w", err)
 	}
