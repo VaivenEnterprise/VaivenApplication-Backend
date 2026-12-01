@@ -16,6 +16,9 @@ type RefreshToken struct {
 	RevokedAt            *time.Time
 	CreatedAt            time.Time
 	CredentialGeneration int64
+	// MFA indica que la sesión pasó el segundo factor (amr con «otp», spec 019);
+	// la familia entera lo hereda al renovar.
+	MFA bool
 }
 
 // Usable indica si el token aún puede canjearse en el instante now: no fue

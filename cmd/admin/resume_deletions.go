@@ -78,7 +78,7 @@ func runResumeDeletions(stdout, stderr io.Writer, load func() (config.Config, er
 // está configurado (revocación de acceso) y notify.Service sin push (el aviso
 // queda guardado; el push solo lo envía el worker de la API).
 func mongoResume(ctx context.Context, cfg config.Config) (deletionResumer, func(), []string, error) {
-	mc, err := mongodb.Connect(ctx, cfg.MongoURI, cfg.MongoConnectTimeout)
+	mc, err := mongodb.Connect(ctx, cfg.MongoURI, cfg.MongoConnectTimeout, mongodb.WithTLSCAFile(cfg.MongoTLSCAFile))
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("conectar a MongoDB: %w", err)
 	}
@@ -94,7 +94,7 @@ func mongoResume(ctx context.Context, cfg config.Config) (deletionResumer, func(
 	var warnings []string
 	var revocations authusecase.Revocations
 	if cfg.Redis.Enabled() {
-		rc, err := redis.NewClient(cfg.Redis.URL.Reveal(), cfg.AppEnv)
+		rc, err := redis.NewClient(cfg.Redis.URL.Reveal(), cfg.AppEnv, redis.WithTLSCAFile(cfg.Redis.TLSCAFile))
 		if err != nil {
 			closeAll()
 			return nil, nil, nil, fmt.Errorf("configurar Redis: %w", err)

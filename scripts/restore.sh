@@ -124,8 +124,13 @@ MANIFEST=$(cat "$F.counts.json")
 SRCDB=$(printf '%s' "$MANIFEST" | sed -n 's/.*"db":"\([a-z0-9_]*\)".*/\1/p')
 [ -n "$SRCDB" ] || die "no se pudo leer la base de origen del manifiesto"
 
+# TLS interno (spec 024): ver scripts/backup.sh.
+TLSQ=""
+if "$DOCKER" exec "$C" test -f /etc/mongo/tls/ca.crt; then TLSQ="&tls=true&tlsCAFile=/etc/mongo/tls/ca.crt"; fi
 CONFIG_WRITTEN=true
-printf 'uri: "mongodb://root@localhost:27017/?authSource=admin&directConnection=true"\npassword: "%s"\n' "$ROOTPW" |
+printf 'uri: "mongodb://root@localhost:27017/?authSource=admin&directConnection=true%s"
+password: "%s"
+' "$TLSQ" "$ROOTPW" |
     "$DOCKER" exec -i "$C" sh -c 'umask 077; cat >/tmp/vaiven-restore.yml'
 
 DROP_FLAG=--drop
@@ -133,8 +138,8 @@ if [ -n "$INTO" ]; then
     DROP_FLAG=
     # El respaldo debe ser de la base de ese entorno y el destino debe estar vacío.
     [ "$SRCDB" = "$DST" ] || die "el respaldo es de $SRCDB y --into $INTO restaura $DST: no coinciden"
-    existing=$("$DOCKER" exec -e MP="$ROOTPW" -e DST="$DST" "$C" mongosh --quiet --nodb --eval \
-        'const d = connect("mongodb://root:" + process.env.MP + "@localhost:27017/admin?directConnection=true").getSiblingDB(process.env.DST);
+    existing=$("$DOCKER" exec -e MP="$ROOTPW" -e DST="$DST" -e TLSQ="$TLSQ" "$C" mongosh --quiet --nodb --eval \
+        'const d = connect("mongodb://root:" + process.env.MP + "@localhost:27017/admin?directConnection=true" + process.env.TLSQ).getSiblingDB(process.env.DST);
          let n = 0; d.getCollectionNames().forEach((c) => { n += d.getCollection(c).countDocuments({}); }); print(n);')
     [ "$existing" = 0 ] || die "$DST no está vacía ($existing documentos): no se restaura sobre datos existentes"
 fi
@@ -146,7 +151,7 @@ openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass "file:$KEY" -in "$F" |
     die "falló la restauración"
 echo "restaurado $SRCDB -> $DST (MongoDB de ${INTO:-staging})"
 
-CHECK_JS='const d = connect("mongodb://root:" + process.env.MP + "@localhost:27017/admin?directConnection=true").getSiblingDB(process.env.DST);
+CHECK_JS='const d = connect("mongodb://root:" + process.env.MP + "@localhost:27017/admin?directConnection=true" + process.env.TLSQ).getSiblingDB(process.env.DST);
 const want = JSON.parse(process.env.M).counts;
 const got = {};
 d.getCollectionNames().forEach((c) => { got[c] = d.getCollection(c).countDocuments({}); });
@@ -160,7 +165,7 @@ print("resumen: " + Object.keys(want).length + " colecciones en el respaldo, " +
 if (process.env.DROP === "si") { d.dropDatabase(); print("base " + process.env.DST + " borrada"); }
 if (bad !== 0) { throw new Error("hay diferencias"); }'
 set +e
-"$DOCKER" exec -e MP="$ROOTPW" -e DST="$DST" -e M="$MANIFEST" -e DROP="$($KEEPDB && echo no || echo si)" "$C"     mongosh --quiet --nodb --eval "$CHECK_JS"
+"$DOCKER" exec -e MP="$ROOTPW" -e DST="$DST" -e TLSQ="$TLSQ" -e M="$MANIFEST" -e DROP="$($KEEPDB && echo no || echo si)" "$C"     mongosh --quiet --nodb --eval "$CHECK_JS"
 rc=$?
 set -e
 [ $rc -eq 0 ] && echo "RESTORE_RESULT=ok" || { echo "RESTORE_RESULT=diferencias"; exit 1; }
