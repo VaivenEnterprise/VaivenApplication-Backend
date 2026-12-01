@@ -13,15 +13,15 @@ const byType = (template, type) => asList(template.resources).filter(r => r.type
 const nested = deployment => deployment.properties.template;
 
 function validate(arm, params) {
-  // Solo siete módulos: red, balanceador, dos NIC, dos VMs y Key Vault. Ningún recurso suelto.
+  // Solo ocho módulos: red, balanceador, dos NIC, dos VMs, Key Vault y observabilidad. Ningún recurso suelto.
   const top = asList(arm.resources);
-  assert.equal(top.length, 7, 'ha.bicep solo declara siete módulos');
+  assert.equal(top.length, 8, 'ha.bicep solo declara ocho módulos');
   for (const module of top) {
     assert.equal(module.type, 'Microsoft.Resources/deployments');
     assert.equal(module.properties.mode, 'Incremental');
     assert.equal(module.condition, undefined, 'los módulos no son condicionales');
   }
-  const [network, balancer, nic1, nic2, vm1, vm2, keyVault] = top;
+  const [network, balancer, nic1, nic2, vm1, vm2, keyVault, observability] = top;
 
   // Defecto cerrado: un CIDR de administración abierto no abre SSH.
   assert.match(arm.variables.safeAdminCidr, /if\(variables\('adminCidrSafe'\), parameters\('adminSourceCidr'\), parameters\('subnetCidr'\)\)/);
@@ -187,6 +187,42 @@ function validate(arm, params) {
   assert.equal(arm.parameters.keyVaultImportWindow.defaultValue, false, 'la ventana de importación está cerrada por omisión');
   assert.equal(p.keyVaultImportWindow.value, false, 'la ventana de importación debe estar cerrada en los parámetros');
 
+  // Observabilidad de costo cero (spec 024, fase 3): workspace con tope diario dentro de
+  // los 5 GB gratuitos, agente en las dos VMs, 4 alertas y un grupo de acción por correo.
+  const obs = nested(observability);
+  const workspace = byType(obs, 'Microsoft.OperationalInsights/workspaces')[0];
+  assert.equal(workspace.properties.sku.name, 'PerGB2018');
+  assert.equal(workspace.properties.retentionInDays, "[parameters('retentionDays')]");
+  assert.equal(obs.parameters.retentionDays.defaultValue, 30, 'la retención incluida sin costo es de 30 días');
+  assert.ok(obs.parameters.retentionDays.maxValue <= 31, 'retención mayor que la gratuita');
+  assert.match(JSON.stringify(workspace.properties.workspaceCapping), /dailyQuotaGb/, 'sin tope diario de ingesta');
+  const dailyQuota = Number(obs.parameters.dailyQuotaGb.defaultValue);
+  assert.ok(dailyQuota > 0 && dailyQuota * 31 < 5, `el tope diario (${dailyQuota} GB) debe dejar el mes bajo 5 GB gratuitos`);
+  const dcr = byType(obs, 'Microsoft.Insights/dataCollectionRules')[0];
+  assert.equal(dcr.kind, 'Linux');
+  const facilities = dcr.properties.dataSources.syslog.flatMap(x => x.facilityNames);
+  for (const f of ['auth', 'authpriv', 'local1']) assert.ok(facilities.includes(f), `falta la facility ${f}`);
+  assert.equal(dcr.properties.dataFlows.length, 1);
+  assert.match(dcr.properties.dataFlows[0].transformKql, /status/, 'la regla debe descartar los request que no son 5xx');
+  const extensions = byType(obs, 'Microsoft.Compute/virtualMachines/extensions');
+  assert.equal(extensions.length, 1, 'un bucle: una extensión por VM');
+  assert.equal(extensions[0].properties.type, 'AzureMonitorLinuxAgent');
+  assert.equal(extensions[0].properties.publisher, 'Microsoft.Azure.Monitor');
+  assert.equal(byType(obs, 'Microsoft.Insights/dataCollectionRuleAssociations').length, 1);
+  assert.match(JSON.stringify(observability.properties.parameters.vmNames), /vm1Prefix.*vm2Prefix/);
+  const metricAlerts = byType(obs, 'Microsoft.Insights/metricAlerts');
+  const logAlerts = byType(obs, 'Microsoft.Insights/scheduledQueryRules');
+  assert.equal(metricAlerts.length, 2, 'dos alertas de métrica (gratis dentro de 10 series)');
+  assert.equal(logAlerts.length, 2, 'dos alertas de registros');
+  assert.ok(metricAlerts.some(a => a.properties.criteria.allOf[0].metricName === 'DipAvailability'), 'falta la alerta del sondeo del balanceador');
+  for (const a of logAlerts) {
+    assert.equal(a.properties.evaluationFrequency, 'PT15M', 'una alerta de registros más frecuente cuesta más');
+    assert.equal(a.properties.criteria.allOf.length, 1);
+  }
+  assert.match(logAlerts.map(a => a.properties.criteria.allOf[0].query).join('\n'), /auth\.login_failed[\s\S]*auth\.refresh_reuse|auth\.refresh_reuse[\s\S]*auth\.login_failed/);
+  const actionGroup = byType(obs, 'Microsoft.Insights/actionGroups')[0];
+  assert.deepEqual(Object.keys(actionGroup.properties).filter(k => /sms|voice|webhook|azureApp|itsm|logicApp/i.test(k)), [], 'solo correo (los demás canales cuestan)');
+
   // Salidas útiles para el runbook.
   assert.ok(arm.outputs.apiHost && arm.outputs.vmNames && arm.outputs.keyVaultName && arm.outputs.keyVaultUri);
 }
@@ -223,5 +259,10 @@ assert.throws(() => validate(mutate(arm, a => {
 }), params), 'lectores con rol de escritura');
 assert.throws(() => validate(mutate(arm, a => { delete byType(nested(asList(a.resources)[4]), 'Microsoft.Compute/virtualMachines')[0].identity; }), params), 'VM sin identidad');
 assert.throws(() => validate(arm, mutate(params, p => { p.parameters.keyVaultImportWindow.value = true; })), 'ventana de importación abierta');
+const obsOf = a => nested(asList(a.resources)[7]);
+assert.throws(() => validate(mutate(arm, a => { obsOf(a).parameters.dailyQuotaGb.defaultValue = '0.5'; }), params), 'tope diario sobre la cuota gratuita');
+assert.throws(() => validate(mutate(arm, a => { delete byType(obsOf(a), 'Microsoft.OperationalInsights/workspaces')[0].properties.workspaceCapping; }), params), 'sin tope diario');
+assert.throws(() => validate(mutate(arm, a => { byType(obsOf(a), 'Microsoft.Insights/scheduledQueryRules')[0].properties.evaluationFrequency = 'PT1M'; }), params), 'alerta de registros cada minuto');
+assert.throws(() => validate(mutate(arm, a => { byType(obsOf(a), 'Microsoft.OperationalInsights/workspaces')[0].properties.sku.name = 'CapacityReservation'; }), params), 'SKU de reserva de capacidad');
 assert.throws(() => validate(mutate(arm, a => { a.variables.safeAdminCidr = "[parameters('adminSourceCidr')]"; }), params), 'sin fallo cerrado');
-console.log('ARM modo dos VMs: siete módulos, LB público Standard, NSG, Key Vault cerrado y 14 contrapruebas en verde.');
+console.log('ARM modo dos VMs: ocho módulos, LB público Standard, NSG, Key Vault cerrado, observabilidad de costo cero y 18 contrapruebas en verde.');

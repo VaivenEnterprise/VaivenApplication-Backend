@@ -22,3 +22,5 @@ param sshPublicKey = readEnvironmentVariable('VAIVEN_SSH_PUBLIC_KEY')
 // Entra ID (opcional) y la ventana de importación está apagada salvo que se pida.
 param keyVaultAdminObjectId = readEnvironmentVariable('VAIVEN_KV_ADMIN_OID', '')
 param keyVaultImportWindow = readEnvironmentVariable('VAIVEN_KV_IMPORT', 'false') == 'true'
+// Observabilidad (spec 024, fase 3): el correo no se guarda en el repositorio.
+param alertEmail = readEnvironmentVariable('VAIVEN_ALERT_EMAIL', '')

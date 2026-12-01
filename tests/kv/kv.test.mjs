@@ -302,13 +302,13 @@ describe('despliegue con Key Vault (comprobaciones estáticas)', () => {
 
   test('el modo por omisión sigue siendo env y usa el mismo comando de siempre', () => {
     assert.match(remote, /SECRETS_SOURCE=\$\{SECRETS_SOURCE:-env\}/);
-    assert.match(remote, /else\n\s+\(cd "\$REMOTE_DIR" && VAIVEN_ENV="\$ENV_NAME" API_IMAGE_TAG="\$1" API_PORT="\$API_PORT" \\\n\s+docker compose up -d --remove-orphans api\)/);
+    assert.match(remote, /else\n\s+\(cd "\$REMOTE_DIR" && VAIVEN_ENV="\$ENV_NAME" API_IMAGE_TAG="\$1" API_PORT="\$API_PORT" \\\n\s+docker compose "\$\{files\[@\]\}" up -d --remove-orphans api\)/);
   });
 
   test('con keyvault, los secretos se piden antes de tocar la API y compose usa el env de tmpfs', () => {
     assert.match(remote, /ENV_FILE=\/run\/vaiven\/\$ENV_NAME\.env/);
-    assert.match(remote, /docker compose --env-file "\$ENV_FILE" up -d/);
-    assert.ok(remote.indexOf('prepare_secrets || return 1') < remote.indexOf('docker compose --env-file'), 'fetch antes del up');
+    assert.match(remote, /--env-file "\$ENV_FILE" up -d/);
+    assert.ok(remote.indexOf('prepare_secrets || return 1') < remote.indexOf('--env-file "$ENV_FILE" up -d'), 'fetch antes del up');
     assert.match(remote, /if \[ "\$SECRETS_SOURCE" = keyvault \]; then prepare_secrets \|\| exit 1; fi/);
   });
 

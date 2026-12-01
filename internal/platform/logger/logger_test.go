@@ -29,6 +29,18 @@ func TestProductionWritesJSON(t *testing.T) {
 	}
 }
 
+func TestStagingWritesJSON(t *testing.T) {
+	var buf bytes.Buffer
+	log, err := newWithWriter(&buf, "info", "staging")
+	if err != nil {
+		t.Fatalf("newWithWriter: %v", err)
+	}
+	log.Info("request", "status", 503)
+	if !json.Valid(bytes.TrimSpace(buf.Bytes())) || !strings.Contains(buf.String(), `"status":503`) {
+		t.Errorf("staging debe escribir JSON: %s", buf.String())
+	}
+}
+
 func TestOtherEnvsWriteText(t *testing.T) {
 	for _, env := range []string{"development", "test", ""} {
 		t.Run("env="+env, func(t *testing.T) {

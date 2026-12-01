@@ -13,6 +13,7 @@ Se entrega en dos fases, cada una con su PR y su ventana de aplicación:
 
 - **Fase 1 · TLS interno (H4).**
 - **Fase 2 · Key Vault (mitad de H5).** La otra mitad (JWT ES256 con `kid`) es la **fase 4**, fuera de esta spec (§5).
+- **Fase 3 · Observabilidad de costo cero** (ampliación aprobada): Log Analytics dentro de la capa gratuita, Azure Monitor Agent, cuatro alertas básicas y Defender for Cloud en su plan gratuito (plan bancario, fase C parcial).
 
 ## 2. Historias
 
@@ -48,12 +49,22 @@ Se entrega en dos fases, cada una con su PR y su ventana de aplicación:
 | RF-13 | `remote-deploy.sh` usa Key Vault si `SECRETS_SOURCE=keyvault` y conserva el comportamiento actual con `.env` mientras no se migre. |
 | RF-14 | `deploy/kv-import.sh` sube los `.env` actuales a Key Vault sin imprimir valores ni dejar rastro en el historial; `deploy/kv-verify.sh` compara por hash cada variable con su secreto y revisa permisos del archivo en tmpfs. |
 
+### Fase 3 — Observabilidad de costo cero
+
+| ID | Requisito |
+| --- | --- |
+| RF-15 | Un workspace de Log Analytics `PerGB2018` con retención de 30 días y **tope diario de ingesta de 0,15 GB** (< 5 GB al mes, la capa gratuita). |
+| RF-16 | Azure Monitor Agent en las dos VMs, con su identidad administrada, y una regla de recolección con syslog (auth/authpriv en Info, daemon/kern/syslog en Warning) y los logs JSON de la API (facility `local1`), descartando en el agente los `request` que no son 5xx. |
+| RF-17 | Los logs de la API salen en JSON también en `staging` y llegan al syslog por una capa opcional de Compose (`deploy/ha/logging-syslog.yml`) que `remote-deploy.sh` suma solo si está instalada; sin ella, todo sigue con `json-file`. |
+| RF-18 | Cuatro alertas con un grupo de acción por correo: API caída (sondeo del balanceador), VM no disponible, ≥ 10 respuestas 5xx en 15 minutos, y ráfaga de `auth.login_failed` (≥ 30) o cualquier `auth.refresh_reuse` en 15 minutos. |
+| RF-19 | Microsoft Defender for Cloud solo en plan **gratuito** (Foundational CSPM); los planes de pago quedan fijados en Free por un Bicep de ámbito de suscripción. |
+
 | ID | Requisito no funcional |
 | --- | --- |
 | RNF-01 | Ningún secreto, clave ni contraseña en logs, en la línea de comandos (`ps`), en el repositorio ni en los mensajes de error. |
 | RNF-02 | Sin dependencias nuevas en Go ni en el sistema de las VMs más allá de `openssl`, `curl` y `python3` (ya presentes en Ubuntu 24.04). |
 | RNF-03 | Ventana de aplicación de la fase 1 en staging ≤ 15 minutos con la API sin servicio; la fase 2 sin corte. Ambas con reversión documentada y probada. |
-| RNF-04 | Costo adicional estimado ≤ USD 1,5 al mes (plan §6). Los certificados propios cuestan USD 0. |
+| RNF-04 | Costo adicional estimado ≤ USD 1,5 al mes (plan §6) entre Key Vault y observabilidad; los certificados propios, Defender gratuito, el agente y el grupo de acción por correo cuestan USD 0. |
 | RNF-05 | `go test -race` verde en `internal/platform/...` y `internal/config`; las integraciones con TLS reales corren en la CI. |
 
 ## 4. Criterios de aceptación
@@ -70,6 +81,11 @@ Se entrega en dos fases, cada una con su PR y su ventana de aplicación:
 - **CA-07** Dado `SECRETS_SOURCE=keyvault`, `remote-deploy.sh` genera el env en `/run/vaiven/<entorno>.env` con modo 600 y arranca la API sin leer `.env`; con `SECRETS_SOURCE=env` o sin definir, el comportamiento es el actual.
 - **CA-08** Dado un Key Vault inalcanzable o un secreto ausente, el despliegue falla antes de tocar la API que está corriendo.
 - **CA-09** Dado `kv-import.sh` y `kv-verify.sh`, todas las variables de ambos entornos coinciden por hash y ninguna salida contiene un valor.
+
+**Fase 3**
+- **CA-10** `bicep build`, lint y `scripts/verify-ha-iac.mjs` pasan; el verificador falla con una contraprueba si el tope diario sube de 0,15 GB, si se quita el tope, si una alerta de registros evalúa cada minuto o si el SKU deja de ser `PerGB2018`.
+- **CA-11** `scripts/verify-security-free.mjs` falla si algún plan de Defender queda en `Standard` o tiene `subPlan`.
+- **CA-12** Aplicada en staging: `Heartbeat`/`Syslog` reciben datos de las dos VMs en 10 minutos, una línea `security_event` de la API aparece en `Syslog` y una alerta de prueba llega al correo.
 
 ## 5. Fuera de alcance
 

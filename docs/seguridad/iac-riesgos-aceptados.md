@@ -15,8 +15,8 @@ Avisos que no bloquean (otros pilares): zona de disponibilidad de la IP pública
 
 Prueba local (misma versión): `pwsh scripts/psrule-iac.ps1` con `bicep` 0.49.2 en el PATH.
 
-## Azure.KeyVault.Logs — supresión temporal (spec 024, fase 2)
+## Azure.KeyVault.Logs — supresión temporal (spec 024, fase 2) — CERRADA en la fase 3
 
 - **Recurso:** el Key Vault de `ha.bicep` (nombre expandido por PSRule: `vaivenkv5f3e65afb63bb`).
 - **Motivo:** la fase 2 crea el vault; el workspace de Log Analytics que debe recibir su auditoría (`AuditEvent`) se crea en la fase 3. El módulo `ha-keyvault.bicep` ya trae el diagnóstico (`logAnalyticsWorkspaceId`), desactivado mientras no haya workspace.
-- **Cierre:** la fase 3 pasa el id del workspace al módulo y **retira esta supresión**. No debe llegar a `main` sin la fase 3.
+- **Cierre:** hecho en la fase 3: `ha.bicep` pasa `observability.outputs.workspaceId` al módulo y la supresión ya no está en `ps-rule.yaml`.

@@ -28,5 +28,3 @@ suppression:
     - vaiven-vnet  # sin NAT Gateway (costo cero): las VM necesitan salida para apt, Docker y certificados
   Azure.NSG.LateralTraversal:
     - vaiven-nsg   # dos VM propias en una subred; SSH solo desde la IP de administracion
-  Azure.KeyVault.Logs:
-    - vaivenkv5f3e65afb63bb  # temporal (spec 024 fase 2): el workspace de Log Analytics llega en la fase 3, que conecta AuditEvent y retira esta supresion
