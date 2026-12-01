@@ -12,7 +12,7 @@ Hoy el tráfico de la API de VM2 hacia MongoDB y Redis de VM1 viaja **sin cifrar
 Se entrega en dos fases, cada una con su PR y su ventana de aplicación:
 
 - **Fase 1 · TLS interno (H4).**
-- **Fase 2 · Key Vault (mitad de H5).** La otra mitad (JWT ES256 con `kid`) es la **fase 3**, fuera de esta spec (§5).
+- **Fase 2 · Key Vault (mitad de H5).** La otra mitad (JWT ES256 con `kid`) es la **fase 4**, fuera de esta spec (§5).
 
 ## 2. Historias
 
@@ -74,8 +74,8 @@ Se entrega en dos fases, cada una con su PR y su ventana de aplicación:
 ## 5. Fuera de alcance
 
 - Certificado de cliente (mTLS) hacia las bases y una CA con rotación automática.
-- **Fase 3 (otra spec o enmienda):** JWT con ES256 y `kid`, rotación sin corte y su guía; así se cierra la otra mitad de H5. Hasta entonces el JWT sigue HS256 con `JWT_ACCESS_SECRET`, ahora guardado en Key Vault.
-- Que la API lea Key Vault directamente (sin pasar por Compose) o use archivos `_FILE`: las variables siguen entrando por el entorno del contenedor, así que **Docker conserva una copia en su configuración** (`docker inspect`). La fase 3 puede cerrar ese riesgo residual.
+- **Fase 4 (otra spec o enmienda):** JWT con ES256 y `kid`, rotación sin corte y su guía; así se cierra la otra mitad de H5. Hasta entonces el JWT sigue HS256 con `JWT_ACCESS_SECRET`, ahora guardado en Key Vault.
+- Que la API lea Key Vault directamente (sin pasar por Compose) o use archivos `_FILE`: las variables siguen entrando por el entorno del contenedor, así que **Docker conserva una copia en su configuración** (`docker inspect`). La fase 4 puede cerrar ese riesgo residual.
 - Cifrado en reposo de MongoDB, cifrado por campo y respaldos WORM (fase C del plan bancario).
 - Producción: el código y los archivos Compose de producción quedan listos, pero su aplicación es una orden aparte.
 
