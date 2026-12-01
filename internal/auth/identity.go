@@ -12,6 +12,8 @@ type identityKey struct{}
 type Identity struct {
 	UserID string
 	Role   string
+	// AMR son los métodos de autenticación de la sesión («pwd», «otp»; spec 019).
+	AMR []string
 }
 
 // WithIdentity devuelve una copia de ctx con la identidad.
@@ -33,4 +35,16 @@ func UserID(ctx context.Context) (string, bool) {
 func Role(ctx context.Context) string {
 	id, _ := ctx.Value(identityKey{}).(Identity)
 	return id.Role
+}
+
+// HasAMR indica si la sesión de la petición se autenticó con el método dado
+// (p. ej. «otp» tras el segundo factor).
+func HasAMR(ctx context.Context, method string) bool {
+	id, _ := ctx.Value(identityKey{}).(Identity)
+	for _, m := range id.AMR {
+		if m == method {
+			return true
+		}
+	}
+	return false
 }

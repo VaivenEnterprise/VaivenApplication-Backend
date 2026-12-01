@@ -73,6 +73,7 @@ var routeClasses = map[string]string{
 
 	"GET /api/v1/meta":                         classPublic,
 	"POST /api/v1/auth/login":                  classPublic,
+	"POST /api/v1/auth/login/mfa":              classPublic, // el mfaToken va en el cuerpo (spec 019)
 	"POST /api/v1/auth/logout":                 classPublic, // el refresh token va en el cuerpo
 	"POST /api/v1/auth/refresh":                classPublic,
 	"POST /api/v1/auth/register":               classPublic,
@@ -84,6 +85,9 @@ var routeClasses = map[string]string{
 	"GET /api/v1/me":                                 classAuth,
 	"PATCH /api/v1/me":                               classAuth,
 	"DELETE /api/v1/me":                              classAuth,
+	"POST /api/v1/me/mfa/totp":                       classAuth, // spec 019: sin RequireRole, un admin sin factor debe poder enrolar
+	"POST /api/v1/me/mfa/totp/confirm":               classAuth,
+	"DELETE /api/v1/me/mfa/totp":                     classAuth,
 	"GET /api/v1/users/{id}":                         classAuth,
 	"GET /api/v1/users/{id}/ratings":                 classAuth,
 	"GET /api/v1/categories":                         classAuth,
@@ -179,6 +183,15 @@ const testSecret = "0123456789abcdef0123456789abcdef-secure-test-secret"
 // securityRouter arma el router real con todos los módulos y dobles vacíos.
 func securityRouter(t *testing.T) (http.Handler, *security.JWT) {
 	t.Helper()
+	return securityRouterAdmin(t, func(_ context.Context, _ string) (authdomain.User, error) {
+		return authdomain.User{}, authdomain.ErrUserNotFound
+	})
+}
+
+// securityRouterAdmin es securityRouter con otra búsqueda de cuentas y opciones
+// de RequireRole (spec 019: MFA obligatoria para administración).
+func securityRouterAdmin(t *testing.T, lookup authhttp.UserLookup, adminOpts ...authhttp.RoleOption) (http.Handler, *security.JWT) {
+	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	jwt, err := security.NewJWT(testSecret, 15*time.Minute)
 	if err != nil {
@@ -192,11 +205,8 @@ func securityRouter(t *testing.T) (http.Handler, *security.JWT) {
 		t.Fatal(err)
 	}
 	authn := authModule.Authenticate()
-	lookup := func(_ context.Context, _ string) (authdomain.User, error) {
-		return authdomain.User{}, authdomain.ErrUserNotFound
-	}
 	active := authhttp.RequireActive(lookup, nil)
-	admin := authhttp.RequireRole(authdomain.RoleAdmin, lookup, log)
+	admin := authhttp.RequireRole(authdomain.RoleAdmin, lookup, log, adminOpts...)
 
 	must := func(err error) {
 		t.Helper()
@@ -325,8 +335,8 @@ func assertError(t *testing.T, rec *httptest.ResponseRecorder, status int, code 
 // TestEveryOperationIsClassified: la tabla y el contrato coinciden (CA-09).
 func TestEveryOperationIsClassified(t *testing.T) {
 	ops := contractOperations(t)
-	if len(ops) < 73 {
-		t.Fatalf("el contrato tiene %d operaciones; se esperaban al menos 73", len(ops))
+	if len(ops) < 77 {
+		t.Fatalf("el contrato tiene %d operaciones; se esperaban al menos 77", len(ops))
 	}
 	seen := map[string]bool{}
 	for _, op := range ops {
@@ -405,7 +415,7 @@ func TestProtectedOperationsRequireSession(t *testing.T) {
 			})
 		}
 	}
-	if protected < 64 {
+	if protected < 67 {
 		t.Fatalf("solo %d operaciones protegidas; ¿se leyó mal el contrato?", protected)
 	}
 }
@@ -464,5 +474,92 @@ func TestKnownGapRejectAndCancelWithoutSession(t *testing.T) {
 		t.Run(p, func(t *testing.T) {
 			assertError(t, do(h, http.MethodPost, p, ""), http.StatusUnauthorized, "unauthorized")
 		})
+	}
+}
+
+// TestAdminOperationsRequireSecondFactor: con MFA_REQUIRED_FOR_ADMIN, una cuenta
+// admin con sesión solo de contraseña recibe 403 forbidden con details de MFA en
+// las 6 rutas /admin/*, y con amr «otp» pasa el middleware (spec 019, CA-04).
+func TestAdminOperationsRequireSecondFactor(t *testing.T) {
+	enabledAt := time.Now()
+	users := map[string]authdomain.User{
+		"6731a2b3c4d5e6f7a8b9c0d1": {ID: "6731a2b3c4d5e6f7a8b9c0d1", Role: authdomain.RoleAdmin, Status: authdomain.StatusActive,
+			MFA: authdomain.MFA{Secret: "s", EnabledAt: &enabledAt}},
+		"6731a2b3c4d5e6f7a8b9c0d2": {ID: "6731a2b3c4d5e6f7a8b9c0d2", Role: authdomain.RoleAdmin, Status: authdomain.StatusActive},
+	}
+	lookup := func(_ context.Context, id string) (authdomain.User, error) {
+		if u, ok := users[id]; ok {
+			return u, nil
+		}
+		return authdomain.User{}, authdomain.ErrUserNotFound
+	}
+	h, jwt := securityRouterAdmin(t, lookup, authhttp.WithMFARequired(true))
+	h = contract.Wrap(t, h, "")
+
+	issue := func(id string, amr ...string) string {
+		tok, err := jwt.IssueSessionAMR(id, "admin", "fam", 0, amr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return "Bearer " + tok
+	}
+	cases := []struct {
+		name, token, issue string
+	}{
+		{"enrolado con sesión solo pwd", issue("6731a2b3c4d5e6f7a8b9c0d1", "pwd"), "required"},
+		{"sin enrolar", issue("6731a2b3c4d5e6f7a8b9c0d2", "pwd"), "enrollment_required"},
+	}
+	n := 0
+	for _, op := range contractOperations(t) {
+		if routeClasses[op.key] != classAdmin {
+			continue
+		}
+		n++
+		for _, c := range cases {
+			t.Run(op.key+"/"+c.name, func(t *testing.T) {
+				rec := do(h, op.method, concrete(op.path), c.token)
+				assertError(t, rec, http.StatusForbidden, "forbidden")
+				var b struct {
+					Error struct {
+						Details []struct{ Field, Issue string } `json:"details"`
+					} `json:"error"`
+				}
+				if err := json.Unmarshal(rec.Body.Bytes(), &b); err != nil || len(b.Error.Details) != 1 ||
+					b.Error.Details[0].Field != "mfa" || b.Error.Details[0].Issue != c.issue {
+					t.Fatalf("details = %+v (%v), quería mfa/%s", b.Error.Details, err, c.issue)
+				}
+			})
+		}
+		t.Run(op.key+"/con otp pasa el middleware", func(t *testing.T) {
+			// Los casos de uso son dobles vacíos: lo que importa es que ya no sea 403.
+			rec := do(h, op.method, concrete(op.path), issue("6731a2b3c4d5e6f7a8b9c0d1", "pwd", "otp"))
+			if rec.Code == http.StatusForbidden || rec.Code == http.StatusUnauthorized {
+				t.Fatalf("status = %d con otp: %s", rec.Code, rec.Body)
+			}
+		})
+	}
+	if n != 6 {
+		t.Fatalf("operaciones de administración = %d, se esperaban 6", n)
+	}
+}
+
+// TestMFAEnrollmentRoutesAreNotAdminGated: un admin sin factor debe poder
+// llegar a las rutas de enrolamiento con una sesión solo de contraseña.
+func TestMFAEnrollmentRoutesAreNotAdminGated(t *testing.T) {
+	lookup := func(_ context.Context, id string) (authdomain.User, error) {
+		return authdomain.User{ID: id, Role: authdomain.RoleAdmin, Status: authdomain.StatusActive}, nil
+	}
+	h, jwt := securityRouterAdmin(t, lookup, authhttp.WithMFARequired(true))
+	tok, err := jwt.IssueSessionAMR("6731a2b3c4d5e6f7a8b9c0d1", "admin", "fam", 0, []string{"pwd"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []struct{ method, path string }{
+		{http.MethodPost, "/api/v1/me/mfa/totp"},
+		{http.MethodPost, "/api/v1/me/mfa/totp/confirm"},
+		{http.MethodDelete, "/api/v1/me/mfa/totp"},
+	} {
+		// Cuerpo vacío: llega al handler y responde 400 (nunca 401/403 del middleware).
+		assertError(t, do(h, r.method, r.path, "Bearer "+tok), http.StatusBadRequest, "validation_failed")
 	}
 }

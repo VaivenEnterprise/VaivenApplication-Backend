@@ -89,10 +89,13 @@ Prioridad: **P0** = sin esto no hay app · **P1** = esperado · **P2** = recorta
 | 014 | **IA generativa (v1.1, después de la 1.0)** | (A) Sugerir título y categoría a partir de una foto, con revisión de quien publica; (B) **asistente de proyectos**: la persona escribe lo que quiere realizar y recibe qué objetos necesita, quién los tiene disponibles cerca (mapa, búsqueda de la 006) y los pasos para completarlo. Gemini (capa gratuita) en la VM, Ollama solo local; interruptores `AI_ENABLED` y `ASSISTANT_ENABLED` | BE-A / MO-A (+ MO-B cumplimiento) | P1 | 004, 005, 006, 007, 011, 013 | 23 nov–1 dic |
 | 015 | **ML: recomendaciones (v1.1)** | «Recomendado para ti»: recomendador híbrido propio (colaborativo objeto-objeto + contenido), evaluado con Hit@10/Recall@10/MRR contra popularidad; interruptor `RECO_ENABLED` | BE-B / MO-B | P1 | 003, 005, 006, 007, 010, 013 | 23 nov–1 dic |
 | 016 | **Auditoría de calidad y consolidación (backend)** | Evaluar todas las specs contra la constitución (inventario, matriz de conformidad, trazabilidad), corregir la deuda P0/P1 (validación en la frontera en 10 módulos, entre otras), cerrar las siete categorías de pruebas (contrato, mutación en todos los módulos, ZAP, escaneo de imagen y SBOM) y dejar staging listo para la demostración; sin funcionalidad nueva. Reutiliza el número de la antigua 016, eliminada el 1 nov | BE-B (coordina) / BE-A | P0 | 001–015, 017 | 26 nov–1 dic |
+| 024 | **Datos y secretos seguros** | Fase 1: TLS interno hacia MongoDB y Redis con CA propia, ACL de Redis por entorno y `rediss://` (cierra H4). Fase 2: Azure Key Vault con identidad administrada y secretos en tmpfs (mitad de H5; el JWT ES256 con `kid` queda como fase 3). Propuesta pendiente de aprobación | BE-B (con `devops-mcp`) | P1 | 017, 018 | Por definir (ventana de staging) |
 | L001 | Landing: base y páginas legales | Sitio estático, privacidad, términos, eliminación de cuenta, publicación gratuita | MO-B | P0 | — | 2–5 nov |
 | L002 | Landing: página principal | Información de la app, cómo funciona, FAQ, botón a Google Play | MO-B | P1 | L001 | 9–16 nov |
 
 **Ampliación del backend aprobada el 28 de noviembre de 2026.** La [spec 023](specs/023-correo-transaccional/spec.md) agrega confirmación de correo desde una sesión y recuperación de contraseña por correo. El alta conserva POL-12. Dueño propuesto BE-A y coordinación con MO-A. Habilitación de SMTP por entorno y fecha de despliegue pendientes.
+
+**Propuesta del 29 de noviembre de 2026.** La [spec 024](specs/024-datos-y-secretos-seguros/spec.md) cierra el hallazgo H4 (TLS y ACL hacia MongoDB y Redis, fase 1) y la mitad del H5 (Key Vault, fase 2). Dueño propuesto BE-B con `devops-mcp`; un PR por fase (`feat/SPEC-24-Fase-1` y `feat/SPEC-24-Fase-2`). Pendiente de aprobación; nada se aplica en Azure sin la orden y la ventana de la persona responsable. La numeración 022 sigue reservada a producción en alta disponibilidad.
 
 **Regla de cierre (todas las specs desde la 002):** una spec está terminada solo cuando su última tarea pasa. Backend: «Despliegue» (al fusionar en `develop` el workflow `deploy-staging.yml` despliega staging solo; `@devops-mcp` verifica los endpoints por HTTPS, o despliega con `scripts/deploy.sh staging --allow-unmerged` antes de fusionar). Landing: «Despliegue» en Render (static site). Móvil: «Verificación en Expo Go» (`@probador-expo` recorre los criterios de aceptación contra el staging ya desplegado). Backend 013 y móvil 013 (producción y Google Play) siguen su propio proceso. La spec siguiente no empieza hasta que la anterior esté cerrada.
 
@@ -279,6 +282,7 @@ Incluye la tarea final de cierre de cada spec («Despliegue» en backend, «Veri
 | 014 | 15 | 8 |
 | 015 | 11 | 8 |
 | 016 | 14 | — |
+| 024 | 18 | — |
 | **Total** | **212** | **183** |
 
 Landing: L001 (12 tareas) y L002 (11 tareas), ver `specs/` del repositorio `vaiven-landing-page`. **Total general: 418 tareas.** (2026-11-17: +14 por la nueva spec 016 de backend. 2026-11-16: +6 en la 014 por el asistente de proyectos y +1 en la 013 por T010; la spec móvil 014 debe sumar las pantallas del asistente y el mapa.)

@@ -63,6 +63,8 @@ type User struct {
 	EmailVerifiedAt *time.Time
 	// CredentialGeneration increments on password reset. Existing accounts start at zero.
 	CredentialGeneration int64
+	// MFA es el segundo factor TOTP (spec 019); el valor cero es «sin factor».
+	MFA MFA
 }
 
 // IsActive indica si la cuenta puede iniciar sesión.
