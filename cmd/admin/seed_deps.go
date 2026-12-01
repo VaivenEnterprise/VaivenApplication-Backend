@@ -35,7 +35,7 @@ import (
 // Los avisos van a notify.Noop: los datos de demostración no generan avisos
 // ni push.
 func mongoSeedDeps(ctx context.Context, cfg config.Config, local bool) (seedDeps, error) {
-	mc, err := mongodb.Connect(ctx, cfg.MongoURI, cfg.MongoConnectTimeout)
+	mc, err := mongodb.Connect(ctx, cfg.MongoURI, cfg.MongoConnectTimeout, mongodb.WithTLSCAFile(cfg.MongoTLSCAFile))
 	if err != nil {
 		return seedDeps{}, fmt.Errorf("conectar a MongoDB: %w", err)
 	}

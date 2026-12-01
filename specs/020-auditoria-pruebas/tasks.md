@@ -162,3 +162,9 @@
   - Agente: `qa-go` / devsecops · Dueño: BE-B · Depende de: ninguna
   - Aceptación: job «Semgrep» (imagen `semgrep/semgrep` 1.100.0 fijada por digest, sin telemetría) en la puerta «Required checks»; 4 reglas con severidad ERROR: (a) sin `mongo`/`bson` en `internal/*/domain` ni `internal/*/usecase`; (b) heurística de owner-check (handler que lee `{id}` sin usar `viewer(r)`/`userID(r)`/`auth.UserID`/`auth.Role`); (c) sin `math/rand`; (d) sin claves tipo password/token/secret en logs `slog`; cero hallazgos vigentes (excepciones: perfil público `GET /users/{id}`, calificaciones públicas y datos sintéticos de `reco/domain/synth`, cada una con `nosemgrep` comentado)
   - Refs: pentest interno §6, OWASP A01
+
+- [x] **T052** [P] Escaneo de IaC Bicep con PSRule for Azure (puerta de seguridad)
+  - Archivos: `ps-rule.yaml`, `scripts/psrule-iac.ps1`, `.github/workflows/iac.yml`, `docs/seguridad/iac-riesgos-aceptados.md`
+  - Agente: `qa-go` / devsecops · Dueño: BE-B · Depende de: ninguna
+  - Aceptación: paso «PSRule for Azure» (módulo 1.47.0 fijado, gratuito) en `iac.yml`; falla con reglas de nivel Error del pilar Security; riesgos aceptados (subred sin NAT, salida lateral del NSG, Trusted Launch en ARM, SSH por IP de administración) suprimidos con motivo y fecha de revisión; prueba negativa local sin supresiones falla con 2 reglas
+  - Refs: pentest interno §6

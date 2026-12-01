@@ -46,7 +46,13 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (AuthResult, error) 
 		return AuthResult{}, domain.ErrInvalidCredentials
 	}
 
-	tokens, err := s.issueSession(ctx, *found, "")
+	if found.MFA.Enabled() {
+		// Contraseña correcta, falta el segundo factor (spec 019, RF-05): sin
+		// tokens de sesión hasta verificar el código.
+		s.upgradeHash(ctx, found, in.Password)
+		return s.startMFAChallenge(ctx, *found)
+	}
+	tokens, err := s.issueSession(ctx, *found, "", false)
 	if err != nil {
 		return AuthResult{}, err
 	}

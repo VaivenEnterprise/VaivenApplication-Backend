@@ -153,6 +153,12 @@
 | Total | 22 tareas (10 del grupo A, de las cuales T002 solo verifica y T005 y T009 pueden quedar cubiertas por la 016; 9 del grupo B; 2 de cierre) |
 ## Seguimiento de seguridad
 
+- [x] **T060** Encender la compresión gzip por omisión (aprobada por la persona dueña)
+  - Archivos: `internal/config/edge.go`, `internal/adapter/http/middleware/compress.go`, pruebas, `.env.example`, `docs/seguridad/`
+  - Agente: `dev-go` · Depende de: T008
+  - Aceptación: `HTTP_COMPRESSION_ENABLED=true` por omisión; exclusión explícita y probada de `/auth/*`, `/me/mfa/*`, `/me`, firmas, QR y respuestas con `Set-Cookie`/`Authorization` (BREACH); umbral 1 KiB, solo JSON, `Vary: Accept-Encoding`; prueba con el router real
+  - Refs: RF-08 · C-08
+
 - [ ] **T040** Runbook de limpieza del historial y registro de riesgos aceptados
   - Archivos: `docs/seguridad/runbook-limpieza-historial.md`, `docs/seguridad/riesgos-aceptados.md`, `docs/seguridad/remediacion-2026-11.md`
   - Agente: `spec-writer` · Ejecución del runbook: cuenta dueña de `VaivenEnterprise` (no es tarea de código)

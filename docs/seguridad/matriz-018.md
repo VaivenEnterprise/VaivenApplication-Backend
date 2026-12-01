@@ -26,7 +26,7 @@
 | Control | Estado |
 |---|---|
 | **C-12** Revocación ≤ 60 s | **Implementado y validado.** El token lleva `sid` (familia). Logout y reutilización revocan la sesión, y la baja revoca todo el usuario, en Redis. Con dos réplicas reales, el logout en una se ve en la otra en **8 ms**. Con Redis caído, la ruta protegida responde **503 en 500 ms** (falla cerrada) y las públicas siguen funcionando. El contrato documenta el 503 en las 51 operaciones protegidas que no lo tenían (0.12.0, compatible) |
-| **C-08** Compresión | Implementada, apagada por omisión (coordinar con móvil). 69/69 operaciones con gzip y 0 incumplimientos; −77 % de bytes |
+| **C-08** Compresión | **Implementada y encendida por omisión** (aprobada por la persona dueña; T060): gzip, sin `/auth/*`, `/me`, `/me/mfa/*`, firmas ni QR, ni respuestas con `Set-Cookie` o `Authorization`. 69/69 operaciones con gzip y 0 incumplimientos; −77 % de bytes |
 | **C-13** Segregación y **C-14** Bicep y proxy | Balanceador local demostrado. **Piloto de dos VMs ejecutado en Azure y retirado (2026-11-19 y 20):** dos backends sanos por la sonda, exclusión de VM2 a los 45 s, recuperación y logout entre VMs en 43 ms. El grupo de backends por IP se declara como recurso hijo (en línea, Azure lo dejó vacío). Detalle en `piloto-dos-vm-azure.md` |
 | **C-15** CRLF | Corregido (016) |
 
@@ -88,3 +88,19 @@ Tras fusionar la PR #107 en `develop` (`b819278`):
   2. fijar la variable `ALERT_ASSIGNEES=JosephYanez27`;
   3. ejecutar `Security alerts` con `synthetic=A1…A6` y enlazar los 6 issues;
   4. que el destinatario **confirme** que recibió los avisos.
+
+## Spec 019, Fase 1: MFA TOTP para administración (2026-11-29)
+
+Cierra la alta **H2** (cuentas de administración sin segundo factor). Aprobada por la persona dueña el 2026-11-29 (`specs/019-identidad-fuerte/spec.md` §10).
+
+| Control | Implementación | Prueba y evidencia | Estado |
+|---|---|---|---|
+| **MFA TOTP** (RFC 6238) | `internal/auth/domain/totp.go` con la biblioteca estándar (HMAC-SHA1, 6 dígitos, 30 s, ±1 paso); sin dependencias nuevas | Vectores del apéndice B del RFC; ventana −2/−1/0/+1/+2 | **Implementado y validado en local** |
+| **Secreto cifrado en reposo** | AES-256-GCM con `MFA_ENCRYPTION_KEY` (≥ 32 bytes, distinta del JWT), ligado a la cuenta; rotación con `MFA_ENCRYPTION_KEY_PREVIOUS` | Round-trip, otra cuenta/llave/texto alterado → ilegible; el documento de MongoDB no contiene el secreto | **Implementado y validado** |
+| **Anti-replay y concurrencia** | `users.mfa.lastStep` con actualización condicional atómica en MongoDB; códigos de recuperación y `mfaToken` de un solo uso por `$pull` | N envíos simultáneos del mismo código → 1 sesión (MongoDB real) | **Implementado y validado** |
+| **Fuerza bruta** | 5 códigos erróneos consumen el `mfaToken`; 10 intentos por cuenta cada 15 min (Redis con respaldo local); límite por IP propio en `login/mfa`; 429 con `Retry-After` | Pruebas de usecase, HTTP e integración | **Implementado y validado** |
+| **`amr` y `RequireRole`** | El JWT lleva `amr` (`["pwd"]`/`["pwd","otp"]`), la familia de refresh lo conserva y `RequireRole(admin)` exige `otp` con `MFA_REQUIRED_FOR_ADMIN=true` (403 `forbidden` con `details` `mfa`; sin código de error nuevo, Art. IV.3) | `TestAdminOperationsRequireSecondFactor`: las 6 rutas `/admin/*` rechazan una sesión sin `otp`; flujo completo contra MongoDB real | **Implementado y validado en local** |
+| **Eventos** | `mfa.enrolled`, `mfa.disabled`, `mfa.failed` (`denied`/`replayed`), `mfa.recovery_used`, `mfa.enroll_started`, `authz.mfa_required`, con el formato común y sin PII | Pruebas que revisan que ningún evento lleve secreto, código, `mfaToken`, contraseña ni correo | **Implementado y validado** |
+| **Baja de cuenta** | `Deactivate` quita `mfa` (`$unset`); `$jsonSchema` de `users` con el subdocumento opcional y sin `null` | Integración: tras `DELETE /me` no queda `mfa` ni ningún `null` | **Implementado y validado** |
+
+**Pendiente para declarar H2 cerrada:** desplegar con `MFA_ENCRYPTION_KEY`, enrolar a las cuentas admin y encender `MFA_REQUIRED_FOR_ADMIN` en staging (y luego en producción) según `docs/seguridad/mfa-administracion.md`; verificar con una sesión solo de contraseña (403) y otra con `otp` (200). Quedan fuera de esta fase el *step-up*, las sesiones por dispositivo, el bloqueo progresivo y la lista de contraseñas filtradas (019 en Borrador).
