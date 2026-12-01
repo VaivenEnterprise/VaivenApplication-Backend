@@ -13,15 +13,15 @@ const byType = (template, type) => asList(template.resources).filter(r => r.type
 const nested = deployment => deployment.properties.template;
 
 function validate(arm, params) {
-  // Solo siete módulos: red, balanceador, dos NIC y dos VMs. Ningún recurso suelto.
+  // Solo siete módulos: red, balanceador, dos NIC, dos VMs y Key Vault. Ningún recurso suelto.
   const top = asList(arm.resources);
-  assert.equal(top.length, 6, 'ha.bicep solo declara seis módulos');
+  assert.equal(top.length, 7, 'ha.bicep solo declara siete módulos');
   for (const module of top) {
     assert.equal(module.type, 'Microsoft.Resources/deployments');
     assert.equal(module.properties.mode, 'Incremental');
     assert.equal(module.condition, undefined, 'los módulos no son condicionales');
   }
-  const [network, balancer, nic1, nic2, vm1, vm2] = top;
+  const [network, balancer, nic1, nic2, vm1, vm2, keyVault] = top;
 
   // Defecto cerrado: un CIDR de administración abierto no abre SSH.
   assert.match(arm.variables.safeAdminCidr, /if\(variables\('adminCidrSafe'\), parameters\('adminSourceCidr'\), parameters\('subnetCidr'\)\)/);
@@ -137,8 +137,58 @@ function validate(arm, params) {
     assert.equal(vm.properties.parameters.osDiskSku.value, 'StandardSSD_LRS');
   }
 
+  // Identidad administrada: ambas VMs, asignada por el sistema (spec 024, fase 2).
+  for (const vm of [vm1, vm2]) {
+    assert.equal(vm.properties.parameters.systemAssignedIdentity.value, true, 'la VM necesita identidad administrada');
+    const resource = byType(nested(vm), 'Microsoft.Compute/virtualMachines')[0];
+    assert.match(JSON.stringify(resource.identity), /SystemAssigned/);
+    assert.ok(!/UserAssigned/.test(JSON.stringify(resource.identity)), 'solo identidad del sistema');
+  }
+
+  // La subred ofrece el service endpoint de Key Vault.
+  const subnet = byType(nested(network), 'Microsoft.Network/virtualNetworks')[0].properties.subnets[0].properties;
+  assert.deepEqual(subnet.serviceEndpoints.map(e => e.service), ['Microsoft.KeyVault']);
+
+  // Key Vault: RBAC, borrado suave, purga protegida, red cerrada, solo lectura para las VMs.
+  assert.match(JSON.stringify(keyVault.properties.parameters.vm1PrincipalId), /principalId/);
+  assert.match(JSON.stringify(keyVault.properties.parameters.vm2PrincipalId), /principalId/);
+  const kvTemplate = nested(keyVault);
+  const vault = byType(kvTemplate, 'Microsoft.KeyVault/vaults')[0];
+  const vp = vault.properties;
+  assert.equal(vp.sku.name, 'standard');
+  assert.equal(vp.enableRbacAuthorization, true, 'sin políticas de acceso heredadas');
+  assert.equal(vp.enableSoftDelete, true);
+  assert.equal(vp.enablePurgeProtection, true);
+  assert.equal(vp.networkAcls.defaultAction, 'Deny', 'el vault no debe abrirse a Internet');
+  assert.equal(vp.networkAcls.bypass, 'None');
+  assert.equal(vp.networkAcls.virtualNetworkRules.length, 1);
+  assert.ok(vp.networkAcls.virtualNetworkRules[0].id);
+  assert.ok(!/0\.0\.0\.0\/0/.test(JSON.stringify(vp.networkAcls)), 'ipRules abiertas');
+  assert.equal(vp.enabledForDeployment, false);
+  assert.equal(vp.enabledForTemplateDeployment, false);
+  assert.equal(kvTemplate.parameters.softDeleteDays.minValue, 7);
+  assert.equal(kvTemplate.parameters.softDeleteDays.maxValue, 90);
+  const SECRETS_USER = '4633458b-17de-408a-b874-0445c86b69e6';
+  const SECRETS_OFFICER = 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7';
+  assert.equal(kvTemplate.variables.secretsUserRole, SECRETS_USER);
+  assert.equal(kvTemplate.variables.secretsOfficerRole, SECRETS_OFFICER);
+  const assignments = byType(kvTemplate, 'Microsoft.Authorization/roleAssignments');
+  assert.equal(assignments.length, 4, 'dos lectores, ventana de importación y administrador');
+  const readers = assignments.filter(a => /secretsUserRole/.test(a.properties.roleDefinitionId));
+  assert.equal(readers.length, 2, 'cada VM recibe Secrets User');
+  for (const a of assignments) {
+    assert.match(a.scope ?? '', /vaults/, 'los roles se asignan sobre el vault, no sobre el grupo ni la suscripción');
+    if (!readers.includes(a)) {
+      assert.match(a.properties.roleDefinitionId, /secretsOfficerRole/);
+      assert.ok(a.condition, 'Secrets Officer debe ser condicional');
+    }
+  }
+  assert.equal(kvTemplate.parameters.importWindow.defaultValue, false);
+  assert.equal(arm.parameters.keyVaultImportWindow.defaultValue, false, 'la ventana de importación está cerrada por omisión');
+  assert.equal(p.keyVaultImportWindow.value, false, 'la ventana de importación debe estar cerrada en los parámetros');
+
   // Salidas útiles para el runbook.
-  assert.ok(arm.outputs.apiHost && arm.outputs.vmNames);
+  assert.ok(arm.outputs.apiHost && arm.outputs.vmNames && arm.outputs.keyVaultName && arm.outputs.keyVaultUri);
 }
 
 const [, , templatePath, paramsPath] = process.argv;
@@ -162,5 +212,16 @@ assert.throws(() => validate(mutate(arm, a => { asList(a.resources)[1].propertie
 assert.throws(() => validate(arm, mutate(params, p => { p.parameters.adminSourceCidr.value = '0.0.0.0/0'; })), 'CIDR abierto');
 assert.throws(() => validate(arm, mutate(params, p => { p.parameters.adminSourceCidr.value = '10.0.0.0/8'; })), 'CIDR muy amplio');
 assert.throws(() => validate(mutate(arm, a => { asList(a.resources)[0].condition = 'x'; }), params), 'módulo condicional');
+const vaultOf = a => byType(nested(asList(a.resources)[6]), 'Microsoft.KeyVault/vaults')[0];
+assert.throws(() => validate(mutate(arm, a => { vaultOf(a).properties.networkAcls.defaultAction = 'Allow'; }), params), 'vault abierto');
+assert.throws(() => validate(mutate(arm, a => { vaultOf(a).properties.enablePurgeProtection = false; }), params), 'sin protección contra purga');
+assert.throws(() => validate(mutate(arm, a => { vaultOf(a).properties.enableRbacAuthorization = false; }), params), 'sin RBAC');
+assert.throws(() => validate(mutate(arm, a => {
+  for (const x of byType(nested(asList(a.resources)[6]), 'Microsoft.Authorization/roleAssignments')) {
+    x.properties.roleDefinitionId = "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('secretsOfficerRole'))]";
+  }
+}), params), 'lectores con rol de escritura');
+assert.throws(() => validate(mutate(arm, a => { delete byType(nested(asList(a.resources)[4]), 'Microsoft.Compute/virtualMachines')[0].identity; }), params), 'VM sin identidad');
+assert.throws(() => validate(arm, mutate(params, p => { p.parameters.keyVaultImportWindow.value = true; })), 'ventana de importación abierta');
 assert.throws(() => validate(mutate(arm, a => { a.variables.safeAdminCidr = "[parameters('adminSourceCidr')]"; }), params), 'sin fallo cerrado');
-console.log('ARM modo dos VMs: seis módulos, LB público Standard, NSG y 8 contrapruebas en verde.');
+console.log('ARM modo dos VMs: siete módulos, LB público Standard, NSG, Key Vault cerrado y 14 contrapruebas en verde.');

@@ -160,7 +160,7 @@ jobs:
       - name: Validate Trivy exceptions
         run: node scripts/check-trivyignore.mjs .trivyignore.yaml
       - name: Test security controls
-        run: node --test tests/security-controls.test.mjs tests/security-readiness.test.mjs
+        run: node --test tests/security-controls.test.mjs tests/security-readiness.test.mjs tests/kv/kv.test.mjs
 
   sast:
     name: CodeQL

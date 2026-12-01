@@ -22,8 +22,10 @@ services:
   api:
     image: vaiven-api:${API_IMAGE_TAG:?falta API_IMAGE_TAG}
     restart: unless-stopped
+    # Con SECRETS_SOURCE=keyvault (spec 024, fase 2) remote-deploy.sh apunta VAIVEN_ENV_FILE
+    # al env generado en tmpfs (/run/vaiven/<entorno>.env); sin definir, el .env de siempre.
     env_file:
-      - .env
+      - ${VAIVEN_ENV_FILE:-.env}
     environment:
       APP_ENV: ${VAIVEN_ENV}
       HTTP_ADDR: ":8443"
