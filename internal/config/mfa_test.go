@@ -10,7 +10,7 @@ import (
 func mfaDeployedEnv(appEnv string) env {
 	e := valid()
 	e["APP_ENV"] = appEnv
-	e["REDIS_URL"] = "redis://r:6379"
+	e["REDIS_URL"] = "rediss://r:6379" // spec 024: staging y producción exigen TLS hacia Redis
 	e["TLS_CERT_FILE"], e["TLS_KEY_FILE"] = "c", "k"
 	return e
 }
