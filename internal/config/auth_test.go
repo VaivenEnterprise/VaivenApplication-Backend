@@ -11,6 +11,9 @@ import (
 // jwtSecret es un valor de prueba de baja entropía (no es un secreto real).
 var jwtSecret = strings.Repeat("x", 32)
 
+// mfaKey es la llave de cifrado de MFA de prueba (distinta del secreto JWT).
+var mfaKey = strings.Repeat("m", 32)
+
 func TestAuthDefaults(t *testing.T) {
 	cfg, err := load(valid().lookup)
 	if err != nil {

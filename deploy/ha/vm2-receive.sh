@@ -3,6 +3,7 @@
 #
 # VM1 le envía por SSH, por la IP privada de la VNet, solo dos cosas:
 #   cert                 tar con fullchain.pem y privkey.pem -> /opt/vaiven/certs
+#   ca                   la CA PÚBLICA de MongoDB y Redis -> /opt/vaiven/ca-public/ca.crt (spec 024)
 #   env staging|production   el .env de la API de ese entorno -> /opt/vaiven/<entorno>/.env
 # No hay shell: la llave de VM1 en authorized_keys de `vaivensync` lleva
 # `restrict,command="sudo /usr/local/sbin/vaiven-ha-receive \"$SSH_ORIGINAL_COMMAND\""`
@@ -55,6 +56,16 @@ case "$cmd" in
         mv -f /opt/vaiven/certs/fullchain.pem.tmp /opt/vaiven/certs/fullchain.pem
         mv -f /opt/vaiven/certs/privkey.pem.tmp /opt/vaiven/certs/privkey.pem
         echo "certificado recibido en /opt/vaiven/certs (la API lo recarga sola)"
+        ;;
+    ca)
+        cat >"$tmp/ca.crt"
+        # Debe ser exactamente un certificado PEM (nunca una clave).
+        if grep -q 'PRIVATE KEY' "$tmp/ca.crt"; then echo "recibir: la CA no puede incluir claves" >&2; exit 1; fi
+        openssl x509 -in "$tmp/ca.crt" -noout >/dev/null 2>&1 || { echo "recibir: no es un certificado" >&2; exit 1; }
+        install -d -m 0755 /opt/vaiven/ca-public
+        install -m 0444 "$tmp/ca.crt" /opt/vaiven/ca-public/ca.crt.tmp
+        mv -f /opt/vaiven/ca-public/ca.crt.tmp /opt/vaiven/ca-public/ca.crt
+        echo "CA recibida en /opt/vaiven/ca-public (la API la lee al arrancar)"
         ;;
     "env staging" | "env production")
         envname=${cmd#env }
