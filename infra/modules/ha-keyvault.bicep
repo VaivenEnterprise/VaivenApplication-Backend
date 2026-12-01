@@ -36,6 +36,9 @@ param importWindow bool = false
 @maxValue(90)
 param softDeleteDays int = 90
 
+@description('Id del workspace de Log Analytics que recibe la auditoría del vault (AuditEvent). Vacío = sin diagnóstico (lo conecta la fase 3).')
+param logAnalyticsWorkspaceId string = ''
+
 // Roles integrados (identificadores fijos de Azure).
 var secretsUserRole = '4633458b-17de-408a-b874-0445c86b69e6'
 var secretsOfficerRole = 'b86a8fe4-44ce-4948-aee5-eccb2c155cd7'
@@ -114,6 +117,22 @@ resource adminWriter 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', secretsOfficerRole)
     principalId: adminObjectId
     principalType: 'User'
+  }
+}
+
+// Auditoría del vault (quién leyó o cambió qué secreto) hacia Log Analytics.
+// PSRule Azure.KeyVault.Logs. Solo la categoría de auditoría: dentro de la capa gratuita.
+resource auditToWorkspace 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = if (!empty(logAnalyticsWorkspaceId)) {
+  name: 'audit-to-log-analytics'
+  scope: vault
+  properties: {
+    workspaceId: logAnalyticsWorkspaceId
+    logs: [
+      {
+        categoryGroup: 'audit'
+        enabled: true
+      }
+    ]
   }
 }
 

@@ -199,6 +199,8 @@ module keyVault './modules/ha-keyvault.bicep' = {
     vm2PrincipalId: vm2.outputs.principalId
     adminObjectId: keyVaultAdminObjectId
     importWindow: keyVaultImportWindow
+    // Auditoría del vault (AuditEvent) hacia el workspace de la fase 3.
+    logAnalyticsWorkspaceId: observability.outputs.workspaceId
   }
 }
 

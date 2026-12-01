@@ -7,6 +7,8 @@ on:
       - 'infra/**'
       - '.github/workflows/iac.yml'
       - 'scripts/verify-iac.mjs'
+      - 'scripts/psrule-iac.ps1'
+      - 'ps-rule.yaml'
       - 'scripts/verify-pilot-iac.mjs'
       - 'scripts/verify-ha-iac.mjs'
       - 'scripts/verify-security-free.mjs'
@@ -77,6 +79,12 @@ jobs:
           node -e 'const lint=JSON.parse(require("fs").readFileSync(process.argv[1])); process.exitCode = lint.runs.some(r => r.results?.length) ? 1 : 0;' "$output/security-free-lint.sarif"
           bicep build infra/security-free.bicep --no-restore --outfile "$output/security-free.json"
           node scripts/verify-security-free.mjs "$output/security-free.json"
+      # SPEC-20 T052: PSRule for Azure (gratuito, modulo fijado en 1.47.0). Falla
+      # con reglas de nivel Error del pilar Security; riesgos aceptados en
+      # ps-rule.yaml (docs/seguridad/iac-riesgos-aceptados.md).
+      - name: PSRule for Azure (security gate)
+        shell: pwsh
+        run: ./scripts/psrule-iac.ps1 -ModuleVersion 1.47.0
       - name: Scan IaC source for secrets
         run: |
           gitleaks dir --redact --no-banner --config .gitleaks.toml --gitleaks-ignore-path .gitleaksignore infra
