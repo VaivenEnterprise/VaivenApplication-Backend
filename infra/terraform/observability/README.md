@@ -29,3 +29,7 @@ terraform output -raw alert_scan_heartbeat_url   # guardarlo como secreto BETTER
 ```
 
 El estado (`terraform.tfstate`) queda fuera de Git y contiene la URL del latido: guárdalo en un lugar privado.
+
+## Estado aplicado (2026-11-30)
+
+Aplicado con la cuenta gratuita del equipo: monitores `staging-healthz` y `staging-readyz` (palabra clave, cada 180 s) contra `https://vaiven-api.westus2.cloudapp.azure.com:8443` y el latido `alert_scan` (su URL está en el secreto de Actions `BETTERSTACK_HEARTBEAT_URL`). El plan gratuito rechaza `ssl_expiration` (422 «Please upgrade»), por eso `ssl_expiration_days` es `null` por omisión. El estado de Terraform vive solo en la máquina de quien lo aplicó (`terraform.tfstate`, ignorado por Git). Producción se agrega llenando `production_base_url` cuando esté publicada en la cuenta nueva.
