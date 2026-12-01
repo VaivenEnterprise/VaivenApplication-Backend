@@ -104,3 +104,9 @@ Cierra la alta **H2** (cuentas de administración sin segundo factor). Aprobada 
 | **Baja de cuenta** | `Deactivate` quita `mfa` (`$unset`); `$jsonSchema` de `users` con el subdocumento opcional y sin `null` | Integración: tras `DELETE /me` no queda `mfa` ni ningún `null` | **Implementado y validado** |
 
 **Pendiente para declarar H2 cerrada:** desplegar con `MFA_ENCRYPTION_KEY`, enrolar a las cuentas admin y encender `MFA_REQUIRED_FOR_ADMIN` en staging (y luego en producción) según `docs/seguridad/mfa-administracion.md`; verificar con una sesión solo de contraseña (403) y otra con `otp` (200). Quedan fuera de esta fase el *step-up*, las sesiones por dispositivo, el bloqueo progresivo y la lista de contraseñas filtradas (019 en Borrador).
+
+## JWT ES256 con `kid` (spec 024, fase 4)
+
+| Control | Implementación | Prueba | Estado |
+|---|---|---|---|
+| **C-16** JWT ES256 con `kid` y rotación sin corte (spec 024, fase 4) | Los access tokens se firman con ES256 (P-256) y llevan `kid`; `JWT_VERIFY_KEYS` conserva la pública anterior durante la rotación; `alg: none`, confusión de algoritmo y `kid` desconocido se rechazan; HS256 solo con `JWT_ACCEPT_HS256` temporal. Guía: `rotacion-jwt-es256.md` | `jwt_es256_test.go`, `jwtkeys_test.go`, `routes_es256_test.go` (todas las rutas protegidas) y `jwt_keygen_test.go` | **Implementado y validado en local**; despliegue en staging pendiente |
