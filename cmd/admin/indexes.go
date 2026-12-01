@@ -37,7 +37,7 @@ type indexesFactory func(ctx context.Context, cfg config.Config) (src indexSourc
 // mongoIndexes es la indexesFactory real. Solo envía ping (al conectar),
 // listCollections y listIndexes: basta un usuario con rol read.
 func mongoIndexes(ctx context.Context, cfg config.Config) (indexSource, func(), error) {
-	mc, err := mongodb.Connect(ctx, cfg.MongoURI, cfg.MongoConnectTimeout)
+	mc, err := mongodb.Connect(ctx, cfg.MongoURI, cfg.MongoConnectTimeout, mongodb.WithTLSCAFile(cfg.MongoTLSCAFile))
 	if err != nil {
 		return nil, nil, fmt.Errorf("conectar a MongoDB: %w", err)
 	}

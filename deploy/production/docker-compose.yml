@@ -14,7 +14,7 @@
 #   3. replica set, una sola vez, autenticado como root (-p pide la contraseña):
 #      docker compose --env-file /opt/vaiven/production/data.env \
 #        -f deploy/production/docker-compose.yml exec mongo \
-#        mongosh -u root -p --authenticationDatabase admin \
+#        mongosh --tls --tlsCAFile /etc/mongo/tls/ca.crt -u root -p --authenticationDatabase admin \
 #        --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"mongo:27017"}]})'
 #   4. usuario de la aplicación con permisos solo sobre vaiven_prod (RF-02):
 #      ver docs/produccion.md (no se escribe aquí para no fijar contraseñas).
@@ -40,8 +40,11 @@ services:
       MONGO_INITDB_ROOT_USERNAME: root
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?falta MONGO_ROOT_PASSWORD}
     # keyFile propio de producción (lo crea init-env.sh; nunca en el repo).
+    # TLS (spec 024): certificado de servidor y CA de producción, generados en VM1
+    # por deploy/ha/tls-init.sh (la clave de la CA nunca sale de VM1).
     volumes:
       - /opt/vaiven/production/secrets/mongo-keyfile:/etc/mongo/keyfile:ro
+      - /opt/vaiven/tls-private/production/mongo:/etc/mongo/tls:ro
       - mongo-data:/data/db
     # P-08: igual que staging. MongoDB 7 exige --wiredTigerCacheSizeGB >= 0.25
     # (con 0.15 no arranca: «cacheSizeGB must be greater than or equal to 0.25»),
@@ -55,7 +58,7 @@ services:
         reservations:
           memory: 192M
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      test: ["CMD", "mongosh", "--quiet", "--tls", "--tlsCAFile", "/etc/mongo/tls/ca.crt", "--eval", "db.adminCommand('ping').ok"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -67,6 +70,14 @@ services:
       - --bind_ip_all
       - --keyFile
       - /etc/mongo/keyfile
+      # Solo TLS (spec 024, H4); ver deploy/base/docker-compose.yml.
+      - --tlsMode
+      - requireTLS
+      - --tlsCertificateKeyFile
+      - /etc/mongo/tls/server.pem
+      - --tlsCAFile
+      - /etc/mongo/tls/ca.crt
+      - --tlsAllowConnectionsWithoutCertificates
       - --wiredTigerCacheSizeGB
       - "0.25"
     logging:
@@ -83,14 +94,36 @@ services:
   redis:
     image: redis:7
     restart: unless-stopped
+    # Spec 024 (H4): solo `tls-port`, ACL con usuario vaiven_production y sin
+    # `default` (ver deploy/base/docker-compose.yml).
     command:
-      - sh
-      - -c
-      - exec redis-server --requirepass "$$REDIS_PASSWORD" --maxmemory 64mb --maxmemory-policy allkeys-lru
+      - redis-server
+      - --port
+      - "0"
+      - --tls-port
+      - "6379"
+      - --tls-cert-file
+      - /etc/redis/tls/server.crt
+      - --tls-key-file
+      - /etc/redis/tls/server.key
+      - --tls-ca-cert-file
+      - /etc/redis/tls/ca.crt
+      - --tls-auth-clients
+      - "no"
+      - --tls-protocols
+      - TLSv1.2 TLSv1.3
+      - --aclfile
+      - /etc/redis/tls/users.acl
+      - --maxmemory
+      - 64mb
+      - --maxmemory-policy
+      - allkeys-lru
+    volumes:
+      - /opt/vaiven/tls-private/production/redis:/etc/redis/tls:ro
     env_file:
       - /opt/vaiven/production/data.env
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      test: ["CMD-SHELL", "redis-cli --tls --cacert /etc/redis/tls/ca.crt --user vaiven_production -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
       interval: 10s
       timeout: 5s
       retries: 5
