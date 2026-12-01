@@ -62,7 +62,7 @@ Dueño sugerido: **BE-A** (auth, spec 003) con móvil. Requiere contrato nuevo (
 
 | Práctica | Diseño | Aceptación |
 |---|---|---|
-| **JWT asimétrico con `kid`** | Pasar de HS256 (secreto compartido) a **ES256** con `kid`. La llave privada vive en Key Vault; la pública se publica en un JWKS interno. Rotación cada 90 días sin corte: dos llaves válidas durante el traslape | Token con `kid` desconocido → 401; rotación en staging sin sesiones caídas |
+| **JWT asimétrico con `kid`** | Pasar de HS256 (secreto compartido) a **ES256** con `kid`. La llave privada vive en Key Vault; la pública se publica en un JWKS interno. Rotación cada 90 días sin corte: dos llaves válidas durante el traslape | Token con `kid` desconocido → 401; rotación en staging sin sesiones caídas. **Estado (spec 024, fase 4):** ES256 con `kid`, `JWT_VERIFY_KEYS` y `admin jwt-keygen` implementados y probados en local; sin endpoint JWKS (ningún cliente verifica). Despliegue en staging pendiente: [`rotacion-jwt-es256.md`](rotacion-jwt-es256.md) |
 | **Inventario criptográfico** | Tabla de algoritmos, llaves, dueño, ubicación y fecha de rotación | Revisado cada trimestre |
 | **TLS** | TLS 1.2 como mínimo con suites AEAD; 1.3 preferido. HSTS en producción `max-age=31536000; includeSubDomains`, y *preload* con dominio propio | SSL Labs: **A+** |
 
