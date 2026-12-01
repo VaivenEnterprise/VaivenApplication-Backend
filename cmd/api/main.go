@@ -186,6 +186,15 @@ func run() error {
 		log.Warn("validación de campos opcionales no aplicada; aplícala con un usuario dbAdmin (docs/servicios.md)", "colecciones", optionals.Skipped)
 	}
 	userRepo := authmongo.NewUserRepo(db)
+	// Cifrado por campo del teléfono (spec 024, T031): con llave descifra lo ya
+	// cifrado; con PII_ENCRYPTION_ENABLED también cifra al escribir.
+	if cfg.Auth.PIIEncryptionKey != "" {
+		piiCipher, err := security.NewPIICipher(cfg.Auth.PIIEncryptionKey.Reveal(), cfg.Auth.PIIEncryptionKeyPrevious.Reveal())
+		if err != nil {
+			return fmt.Errorf("no se pudo configurar el cifrado de datos personales: %w", err)
+		}
+		userRepo.WithPIICipher(piiCipher, cfg.Auth.PIIEncryptionEnabled)
+	}
 	refreshRepo := authmongo.NewRefreshRepo(db)
 	emailRepo := authmongo.NewEmailChallengeRepo(db)
 	// Bandeja de salida de la baja de cuenta (spec 021): sus índices se crean
