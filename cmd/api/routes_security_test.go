@@ -192,11 +192,18 @@ func securityRouter(t *testing.T) (http.Handler, *security.JWT) {
 // de RequireRole (spec 019: MFA obligatoria para administración).
 func securityRouterAdmin(t *testing.T, lookup authhttp.UserLookup, adminOpts ...authhttp.RoleOption) (http.Handler, *security.JWT) {
 	t.Helper()
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	jwt, err := security.NewJWT(testSecret, 15*time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return securityRouterWithJWT(t, jwt, lookup, adminOpts...)
+}
+
+// securityRouterWithJWT arma el mismo router con el emisor de tokens dado
+// (HS256 o ES256, spec 024 fase 4).
+func securityRouterWithJWT(t *testing.T, jwt *security.JWT, lookup authhttp.UserLookup, adminOpts ...authhttp.RoleOption) (http.Handler, *security.JWT) {
+	t.Helper()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	lim := redis.NewMemoryLimiter()
 	authModule, err := authhttp.NewModule(authhttp.ModuleDeps{
 		Service: stubAuth{}, Tokens: jwt, Log: log, Limiter: lim, LimiterFallback: lim, LimitPerMinute: 1_000_000,

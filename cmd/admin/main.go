@@ -8,6 +8,7 @@
 //	go run ./cmd/admin migrate-remove-nulls [--apply --backup-ref REF]
 //	go run ./cmd/admin resume-deletions
 //	go run ./cmd/admin audit-provision
+//	go run ./cmd/admin jwt-keygen --out /ruta/segura/jwt.env [--kid KID]
 //	go run ./cmd/admin audit-verify [--head HASH] [--export-head]
 //	go run ./cmd/admin enforce-validators [--apply [--yes-production]] [--tolerant]
 //	SEED_CREDENTIALS_FILE=/ruta/fuera/del/repo go run ./cmd/admin seed
@@ -61,6 +62,13 @@ subcomandos:
                    (seq, prevHash); exige un usuario dbAdmin, se ejecuta una vez
                    por entorno antes de desplegar la API que audita; idempotente;
                    sale con 0 o 2
+  jwt-keygen --out ARCHIVO [--kid KID]
+                   genera un par ES256 (P-256) para firmar los access tokens
+                   (spec 024, fase 4): escribe la clave PRIVADA solo en ARCHIVO
+                   (modo 600, no sobrescribe) como JWT_SIGNING_KEY y
+                   JWT_SIGNING_KID, listo para kv-import.sh; imprime solo la
+                   parte pública y el elemento de JWT_VERIFY_KEYS; no lee la
+                   configuración; sale con 0 o 2
   audit-verify [--head HASH] [--export-head]
                    verifica la bitácora de auditoría (audit_log): recorre la
                    cadena de hash, solo lectura (rol read), e informa el total y
@@ -102,7 +110,7 @@ func run(args []string, stdout, stderr io.Writer, load func() (config.Config, er
 	deps := resolveExtras(extras)
 	// Solo seed, smoke, eval-recommendations, seed-interactions y migrate-remove-nulls aceptan
 	// opciones; los demás, ningún argumento extra.
-	withOptions := map[string]bool{"seed": true, "smoke": true, "eval-recommendations": true, "seed-interactions": true, "migrate-remove-nulls": true, "enforce-validators": true, "audit-verify": true}
+	withOptions := map[string]bool{"seed": true, "smoke": true, "eval-recommendations": true, "seed-interactions": true, "migrate-remove-nulls": true, "enforce-validators": true, "audit-verify": true, "jwt-keygen": true}
 	if len(args) == 0 || (len(args) > 1 && !withOptions[args[0]]) {
 		_, _ = fmt.Fprint(stderr, usage)
 		return 2
@@ -180,6 +188,8 @@ func run(args []string, stdout, stderr io.Writer, load func() (config.Config, er
 		return runMigrateNulls(args[1:], stdout, stderr, load, deps.migrate)
 	case "enforce-validators":
 		return runEnforceValidators(args[1:], stdout, stderr, load, deps.enforce)
+	case "jwt-keygen":
+		return runJWTKeygen(args[1:], stdout, stderr)
 	case "audit-provision":
 		return runAuditProvision(stdout, stderr, load, deps.auditProvision)
 	case "audit-verify":
