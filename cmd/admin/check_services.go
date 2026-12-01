@@ -43,7 +43,7 @@ func runChecks(ctx context.Context, w io.Writer, checks []check) bool {
 func serviceChecks(cfg config.Config) []check {
 	checks := []check{
 		{name: "MongoDB", run: func(ctx context.Context) error {
-			c, err := mongodb.Connect(ctx, cfg.MongoURI, cfg.MongoConnectTimeout)
+			c, err := mongodb.Connect(ctx, cfg.MongoURI, cfg.MongoConnectTimeout, mongodb.WithTLSCAFile(cfg.MongoTLSCAFile))
 			if err != nil {
 				return err
 			}
@@ -57,7 +57,7 @@ func serviceChecks(cfg config.Config) []check {
 		redisCheck.skip = "REDIS_URL no está definida (solo es obligatoria en staging y production)"
 	} else {
 		redisCheck.run = func(ctx context.Context) error {
-			c, err := redis.NewClient(cfg.Redis.URL.Reveal(), cfg.AppEnv)
+			c, err := redis.NewClient(cfg.Redis.URL.Reveal(), cfg.AppEnv, redis.WithTLSCAFile(cfg.Redis.TLSCAFile))
 			if err != nil {
 				return err
 			}
