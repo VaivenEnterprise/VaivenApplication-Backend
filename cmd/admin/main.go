@@ -118,8 +118,7 @@ func run(args []string, stdout, stderr io.Writer, load func() (config.Config, er
 	deps := resolveExtras(extras)
 	// Solo seed, smoke, eval-recommendations, seed-interactions y migrate-remove-nulls aceptan
 	// opciones; los demás, ningún argumento extra.
-	withOptions := map[string]bool{"seed": true, "smoke": true, "eval-recommendations": true, "seed-interactions": true, "migrate-remove-nulls": true, "encrypt-pii": true, "enforce-validators": true, "audit-verify": true}
-	withOptions := map[string]bool{"seed": true, "smoke": true, "eval-recommendations": true, "seed-interactions": true, "migrate-remove-nulls": true, "enforce-validators": true, "audit-verify": true, "jwt-keygen": true}
+	withOptions := map[string]bool{"seed": true, "smoke": true, "eval-recommendations": true, "seed-interactions": true, "migrate-remove-nulls": true, "encrypt-pii": true, "enforce-validators": true, "audit-verify": true, "jwt-keygen": true}
 	if len(args) == 0 || (len(args) > 1 && !withOptions[args[0]]) {
 		_, _ = fmt.Fprint(stderr, usage)
 		return 2

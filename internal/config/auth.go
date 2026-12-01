@@ -88,6 +88,7 @@ func loadAuth(r *reader, appEnv string) Auth {
 	}
 	loadJWTKeys(r, appEnv, &a)
 	loadMFA(r, appEnv, &a)
+	loadPII(r, &a)
 	return a
 }
 
@@ -115,9 +116,6 @@ func loadJWTKeys(r *reader, appEnv string, a *Auth) {
 		r.fail("JWT_ACCESS_SECRET", "debe tener al menos 32 caracteres")
 	}
 	a.AccessSecret = Secret(secret)
-	loadMFA(r, appEnv, &a)
-	loadPII(r, &a)
-	return a
 
 	list, err := security.ParseVerifyKeys(r.text("JWT_VERIFY_KEYS", ""))
 	if err != nil {
