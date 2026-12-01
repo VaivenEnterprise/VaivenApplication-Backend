@@ -75,7 +75,7 @@ func TestProtectedOperationsES256(t *testing.T) {
 		"kid desconocido":    "Bearer " + unknownKID,
 		"alg none":           "Bearer " + none,
 		"confusión de alg":   "Bearer " + confusion,
-		"firma alterada":     "Bearer " + valid[:len(valid)-2] + "xx",
+		"firma alterada":     "Bearer " + tamperSignature(valid),
 		"sin esquema Bearer": valid,
 	}
 	n := 0
