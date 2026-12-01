@@ -73,7 +73,7 @@ jobs:
           node scripts/verify-ha-iac.mjs "$output/ha.json" "$output/ha-params.json"
       - name: Scan IaC source for secrets
         run: |
-          gitleaks dir --redact --no-banner infra
+          gitleaks dir --redact --no-banner --config .gitleaks.toml --gitleaks-ignore-path .gitleaksignore infra
           gitleaks dir --redact --no-banner .github/workflows/iac.yml
       - name: Publish local validation diagnostics
         if: always()
