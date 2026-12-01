@@ -69,7 +69,13 @@ if os.path.exists(generated):
     st = os.stat(generated)
     if stat.S_IMODE(st.st_mode) != 0o600:
         print("PERMISOS     %s es %o, debe ser 600" % (generated, stat.S_IMODE(st.st_mode))); bad += 1
-    if hasattr(os, "geteuid") and st.st_uid != 0:
+    # Dueño esperado: root. Solo en las pruebas (KV_ALLOW_INSECURE_TEST=1, que ya
+    # exige el simulador) se acepta el uid de quien ejecuta, porque el runner de
+    # CI no corre como root.
+    want_uid = 0
+    if os.environ.get("KV_ALLOW_INSECURE_TEST") == "1" and os.environ.get("KV_TEST_EXPECT_UID", "").isdigit():
+        want_uid = int(os.environ["KV_TEST_EXPECT_UID"])
+    if hasattr(os, "geteuid") and st.st_uid != want_uid:
         print("DUEÑO        %s no es de root" % generated); bad += 1
     gen = parse(generated)
     if {k: h(v) for k, v in gen.items()} != {k: h(v) for k, v in vault.items()}:
