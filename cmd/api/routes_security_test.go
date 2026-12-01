@@ -407,7 +407,7 @@ func TestProtectedOperationsRequireSession(t *testing.T) {
 		"firma de otro":      "Bearer " + foreign,
 		"token vencido":      "Bearer " + expired,
 		"alg none":           "Bearer " + noneToken,
-		"firma alterada":     "Bearer " + valid[:len(valid)-2] + "xx",
+		"firma alterada":     "Bearer " + tamperSignature(valid),
 		"sin esquema Bearer": valid,
 	}
 	protected := 0
