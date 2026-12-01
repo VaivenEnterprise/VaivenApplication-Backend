@@ -190,6 +190,9 @@ func (s *Service) LoginMFA(ctx context.Context, in LoginMFAInput) (AuthResult, e
 	if !consumed {
 		return AuthResult{}, domain.ErrInvalidMFAToken
 	}
+	if err := s.auditAdminLogin(ctx, u); err != nil {
+		return AuthResult{}, err
+	}
 	tokens, err := s.issueSession(ctx, u, "", true)
 	if err != nil {
 		return AuthResult{}, err

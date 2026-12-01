@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/audit"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/incidents/domain"
 )
 
@@ -22,12 +23,22 @@ func (s *Service) AddNote(ctx context.Context, adminID, id, text string, visible
 	if err != nil {
 		return View{}, err
 	}
-	updated, err := s.d.Repo.AddNote(ctx, id, note)
-	if err != nil {
-		if !errors.Is(err, ErrNoMatch) {
-			return View{}, err
+	// La nota y su registro de auditoría van en una sola transacción (spec 020,
+	// RF-05). El texto de la nota nunca entra en la bitácora (RF-04).
+	var updated domain.Incident
+	err = s.d.Audit.Do(ctx, adminID, audit.AdminAddIncidentNote, func(tx context.Context) (string, error) {
+		u, err := s.d.Repo.AddNote(tx, id, note)
+		if err != nil {
+			if !errors.Is(err, ErrNoMatch) {
+				return "", err
+			}
+			return "", s.explainNote(tx, id)
 		}
-		return View{}, s.explainNote(ctx, id)
+		updated = u
+		return id, nil
+	})
+	if err != nil {
+		return View{}, err
 	}
 	if visibleToParties {
 		s.notifyParties(ctx, updated, EventNote, "Hay una nota en tu incidencia",

@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 
+	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/audit"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/incidents/domain"
 )
 
@@ -18,5 +19,14 @@ func (s *Service) Get(ctx context.Context, v Viewer, id string) (View, error) {
 	if !v.Admin && !inc.IsParty(v.ID) {
 		return View{}, domain.ErrNotFound
 	}
-	return s.one(ctx, inc, v.Admin && !inc.IsParty(v.ID))
+	adminView := v.Admin && !inc.IsParty(v.ID)
+	if adminView {
+		// Acceso de un administrador a datos de terceras personas (spec 020, RF-03):
+		// se registra antes de entregarlos y, si no se puede registrar, no se
+		// entregan (503).
+		if err := s.d.Audit.Record(ctx, v.ID, audit.AdminAccessData, id, audit.Success); err != nil {
+			return View{}, err
+		}
+	}
+	return s.one(ctx, inc, adminView)
 }

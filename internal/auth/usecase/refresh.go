@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/audit"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/domain"
 )
 
@@ -21,8 +22,7 @@ func (s *Service) Refresh(ctx context.Context, token string) (Tokens, error) {
 	now := s.now()
 
 	if rt.Reused() {
-		s.event(ctx, "auth.refresh_reuse", "denied", "high", "user:"+rt.UserID)
-		return Tokens{}, s.revokeFamily(ctx, rt.UserID, rt.FamilyID)
+		return Tokens{}, s.reuseDetected(ctx, rt)
 	}
 	if !rt.Usable(now) {
 		return Tokens{}, domain.ErrInvalidSession
@@ -33,8 +33,7 @@ func (s *Service) Refresh(ctx context.Context, token string) (Tokens, error) {
 	}
 	if !ok {
 		// Otra petición lo canjeó al mismo tiempo: se trata como reutilización.
-		s.event(ctx, "auth.refresh_reuse", "denied", "high", "user:"+rt.UserID)
-		return Tokens{}, s.revokeFamily(ctx, rt.UserID, rt.FamilyID)
+		return Tokens{}, s.reuseDetected(ctx, rt)
 	}
 
 	u, err := s.d.Users.ByID(ctx, rt.UserID)
@@ -79,4 +78,15 @@ func (s *Service) revokeFamily(ctx context.Context, userID, familyID string) err
 	}
 	s.event(ctx, "auth.family_revoked", "revoked", "medium", "user:"+userID)
 	return domain.ErrInvalidSession
+}
+
+// reuseDetected atiende un refresh token reutilizado: evento de seguridad,
+// revocación de la familia y registro en la bitácora (spec 020, RF-03). El
+// registro es de mejor esfuerzo: la respuesta es 401 de todos modos y la
+// revocación no debe esperar a la bitácora; un fallo al escribirlo se avisa.
+func (s *Service) reuseDetected(ctx context.Context, rt domain.RefreshToken) error {
+	s.event(ctx, "auth.refresh_reuse", "denied", "high", "user:"+rt.UserID)
+	err := s.revokeFamily(ctx, rt.UserID, rt.FamilyID)
+	s.d.Audit.BestEffort(ctx, rt.UserID, audit.RefreshReuse, rt.UserID, audit.Denied)
+	return err
 }
