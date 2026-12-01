@@ -27,6 +27,11 @@ trap 'rm -f "$tmp"/remote-deploy*.sh' EXIT
     printf 'export COMPOSE_B64=%q HOOK_B64=%q\n' \
       "$(base64 -w0 deploy/docker-compose.yml)" "$(base64 -w0 deploy/certbot-deploy-hook.sh)"
   fi
+  # Key Vault (spec 024, fase 2): sin SECRETS_SOURCE (o con env) todo sigue igual.
+  printf 'export SECRETS_SOURCE=%q\n' "${SECRETS_SOURCE:-env}"
+  if [ "${SECRETS_SOURCE:-env}" = keyvault ] && [ "$MODE" = deploy ]; then
+    printf 'export KV_B64=%q\n' "$(tar -cz -C deploy kv-lib.sh kv-fetch.sh kv-import.sh kv-verify.sh | base64 -w0)"
+  fi
   cat deploy/remote-deploy.sh
 } >"$payload"
 role=data

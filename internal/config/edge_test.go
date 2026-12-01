@@ -63,8 +63,18 @@ func TestEdgeDefaultsAreOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Edge.CompressionEnabled || len(cfg.Edge.TrustedProxies) != 0 {
-		t.Errorf("por omisión todo apagado: %+v", cfg.Edge)
+	if !cfg.Edge.CompressionEnabled || len(cfg.Edge.TrustedProxies) != 0 {
+		t.Errorf("por omisión comprime y no confía en proxies: %+v", cfg.Edge)
+	}
+}
+
+func TestEdgeCompressionCanBeDisabled(t *testing.T) {
+	cfg, err := load(with(map[string]string{"HTTP_COMPRESSION_ENABLED": "false"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Edge.CompressionEnabled {
+		t.Error("HTTP_COMPRESSION_ENABLED=false debe apagarla")
 	}
 }
 
