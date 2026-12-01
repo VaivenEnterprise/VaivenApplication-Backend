@@ -14,7 +14,7 @@ func TestPIIKeyRules(t *testing.T) {
 		edit  func(env)
 		field string // vacío = debe cargar
 	}{
-		{"sin llave y sin bandera", func(e env) {}, ""},
+		{"sin llave y sin bandera", func(_ env) {}, ""},
 		{"bandera sin llave", func(e env) { e["PII_ENCRYPTION_ENABLED"] = "true" }, "PII_ENCRYPTION_KEY: obligatoria"},
 		{"bandera con llave", func(e env) { e["PII_ENCRYPTION_ENABLED"] = "true"; e["PII_ENCRYPTION_KEY"] = key }, ""},
 		{"llave sin bandera (solo lectura)", func(e env) { e["PII_ENCRYPTION_KEY"] = key }, ""},
