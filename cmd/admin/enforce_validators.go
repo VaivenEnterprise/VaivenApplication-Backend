@@ -57,7 +57,7 @@ type dbValidatorTool struct {
 // mongoEnforce es la enforceFactory real. El dry-run solo lee (rol read); aplicar
 // exige collMod (rol dbAdmin).
 func mongoEnforce(ctx context.Context, cfg config.Config) (validatorTool, func(), error) {
-	mc, err := mongodb.Connect(ctx, cfg.MongoURI, cfg.MongoConnectTimeout)
+	mc, err := mongodb.Connect(ctx, cfg.MongoURI, cfg.MongoConnectTimeout, mongodb.WithTLSCAFile(cfg.MongoTLSCAFile))
 	if err != nil {
 		return nil, nil, fmt.Errorf("conectar a MongoDB: %w", err)
 	}

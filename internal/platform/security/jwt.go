@@ -36,12 +36,33 @@ type AccessClaims struct {
 	IssuedAt  time.Time
 	// CredentialGeneration identifies which password the session authenticated with.
 	CredentialGeneration int64
+	// AMR son los métodos con los que se autenticó la sesión (RFC 8176): «pwd»
+	// y, tras el segundo factor, «otp» (spec 019). Un token anterior a la 019
+	// no lo trae y cuenta como solo «pwd».
+	AMR []string
+}
+
+// Métodos de autenticación del claim amr.
+const (
+	AMRPassword = "pwd"
+	AMROTP      = "otp"
+)
+
+// HasAMR indica si la sesión se autenticó con el método dado.
+func (c AccessClaims) HasAMR(method string) bool {
+	for _, m := range c.AMR {
+		if m == method {
+			return true
+		}
+	}
+	return false
 }
 
 type claims struct {
-	Role                 string `json:"role"`
-	SessionID            string `json:"sid,omitempty"`
-	CredentialGeneration int64  `json:"cg,omitempty"`
+	Role                 string   `json:"role"`
+	SessionID            string   `json:"sid,omitempty"`
+	CredentialGeneration int64    `json:"cg,omitempty"`
+	AMR                  []string `json:"amr,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -80,6 +101,15 @@ func (j *JWT) IssueSession(userID, role, sessionID string) (string, error) {
 
 // IssueSessionForGeneration signs a session against a specific credential generation.
 func (j *JWT) IssueSessionForGeneration(userID, role, sessionID string, generation int64) (string, error) {
+	return j.IssueSessionAMR(userID, role, sessionID, generation, nil)
+}
+
+// IssueSessionAMR firma el token con los métodos de autenticación de la sesión
+// (claim amr, spec 019). amr vacío equivale a ["pwd"].
+func (j *JWT) IssueSessionAMR(userID, role, sessionID string, generation int64, amr []string) (string, error) {
+	if len(amr) == 0 {
+		amr = []string{AMRPassword}
+	}
 	jti := make([]byte, 16)
 	if _, err := rand.Read(jti); err != nil {
 		return "", fmt.Errorf("security: generar jti: %w", err)
@@ -89,6 +119,7 @@ func (j *JWT) IssueSessionForGeneration(userID, role, sessionID string, generati
 		Role:                 role,
 		SessionID:            sessionID,
 		CredentialGeneration: generation,
+		AMR:                  append([]string(nil), amr...),
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    Issuer,
 			Audience:  jwt.ClaimStrings{Audience},
@@ -126,5 +157,6 @@ func (j *JWT) Parse(token string) (AccessClaims, error) {
 		UserID: c.Subject, Role: c.Role, ExpiresAt: c.ExpiresAt.Time,
 		TokenID: c.ID, SessionID: c.SessionID, IssuedAt: c.IssuedAt.Time,
 		CredentialGeneration: c.CredentialGeneration,
+		AMR:                  c.AMR,
 	}, nil
 }

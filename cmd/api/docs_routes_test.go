@@ -27,6 +27,7 @@ func docsEnv(t *testing.T, appEnv string) {
 		"CLOUDINARY_API_KEY":    "clave",
 		"CLOUDINARY_API_SECRET": "secreto",
 		"JWT_ACCESS_SECRET":     "0123456789abcdef0123456789abcdef-docs-test",
+		"MFA_ENCRYPTION_KEY":    "llave-mfa-solo-para-pruebas-de-docs",
 		"DOCS_ENABLED":          "",
 	} {
 		t.Setenv(k, v)
