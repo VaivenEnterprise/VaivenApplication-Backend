@@ -51,7 +51,7 @@
   - Archivos: `specs/025-perfil/*`, `api/openapi.yaml` y `api/paths/{items,uploads,auth}.yaml` (descripción del 400 y del 503), bundle
   - Aceptación: RF-20 a RF-29 escritos; `make lint-api` sin errores
 
-- [ ] **T010** Filtro de groserías y lenguaje denigrante
+- [x] **T010** Filtro de groserías y lenguaje denigrante
   - Archivos: `internal/moderation/{blocklist.go, filter.go}` y pruebas
   - Aceptación: CA-24 y CA-25; las pruebas existentes del filtro siguen en verde
 
