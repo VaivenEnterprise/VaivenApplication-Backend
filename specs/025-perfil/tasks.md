@@ -73,4 +73,5 @@
 
 - [ ] **T015** Despliegue de Content Safety en staging (`devops-mcp`, con aprobación)
   - Aceptación: recurso F0 creado, variables cargadas y una foto de prueba marcada rechazada en staging
+  - Avance (2026-12-01): recurso `vaiven-cs-nyvp` (ContentSafety, F0, westus2, `rg-vaiven-ha`) creado tras registrar el proveedor `Microsoft.CognitiveServices`; probado contra la API real (200). Secretos `staging-CONTENT-SAFETY-ENDPOINT` y `staging-CONTENT-SAFETY-KEY` en Key Vault (rol Secrets Officer temporal, retirado al terminar). Falta: desplegar staging con los PR #189 y #193 fusionados y comprobar el rechazo de una foto de prueba. Producción sin secretos.
 
