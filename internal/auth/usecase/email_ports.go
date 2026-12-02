@@ -48,5 +48,6 @@ type EmailAccounts interface {
 
 // EmailSender delivers one Spanish account message through the configured provider.
 type EmailSender interface {
-	Send(ctx context.Context, to string, purpose domain.EmailPurpose, code string) error
+	// link, si no está vacío, es el botón «Verificar mi correo» (spec 026).
+	Send(ctx context.Context, to string, purpose domain.EmailPurpose, code, link string) error
 }

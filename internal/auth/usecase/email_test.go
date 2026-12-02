@@ -13,6 +13,7 @@ import (
 type emailStoreFake struct {
 	challenges map[string]EmailChallenge
 	failures   map[string]int
+	err        error // si no es nil, Find falla
 }
 
 func (f *emailStoreFake) Enqueue(_ context.Context, ch EmailChallenge) error {
@@ -24,6 +25,9 @@ func (f *emailStoreFake) Enqueue(_ context.Context, ch EmailChallenge) error {
 }
 
 func (f *emailStoreFake) Find(_ context.Context, key string, now time.Time) (EmailChallenge, bool, error) {
+	if f.err != nil {
+		return EmailChallenge{}, false, f.err
+	}
 	ch := f.challenges[key]
 	return ch, len(ch.CodeDigest) > 0 && ch.ExpiresAt.After(now) && f.failures[key] < domain.EmailCodeAttempts, nil
 }
@@ -115,6 +119,7 @@ type sentEmail struct {
 	to      string
 	purpose domain.EmailPurpose
 	code    string
+	link    string
 }
 
 type emailSenderFake struct {
@@ -122,8 +127,8 @@ type emailSenderFake struct {
 	err      error
 }
 
-func (f *emailSenderFake) Send(_ context.Context, to string, purpose domain.EmailPurpose, code string) error {
-	f.messages = append(f.messages, sentEmail{to, purpose, code})
+func (f *emailSenderFake) Send(_ context.Context, to string, purpose domain.EmailPurpose, code, link string) error {
+	f.messages = append(f.messages, sentEmail{to, purpose, code, link})
 	return f.err
 }
 
