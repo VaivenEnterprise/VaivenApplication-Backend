@@ -21,7 +21,7 @@
   - Aceptación: reglas de RF-05 y C-2; cuenta dada de baja sin foto ni bio en `Public()`; cobertura ≥ 80 %
   - Refs: RF-05, RF-07
 
-- [ ] **T004** Repositorio y esquema de `users`
+- [x] **T004** Repositorio y esquema de `users`
   - Archivos: `internal/auth/adapter/mongo/{user_repo.go, schema.go}` y pruebas (unitarias e integración)
   - Aceptación: `$set`/`$unset` de `avatar` y `bio` sin `null`; `Deactivate` quita `avatar` y `bio`; `$jsonSchema` acepta los nuevos y rechaza `null`; teléfono sigue cifrado (pruebas de la 024 en verde)
   - Refs: RF-04, RF-08, RF-09, RNF-01 · CA-05, CA-08, CA-09

@@ -16,6 +16,7 @@ import (
 	adaptermongo "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/adapter/mongo"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/domain"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/usecase"
+	images "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/images/domain"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/users"
 )
 
@@ -43,6 +44,40 @@ type userDoc struct {
 	EmailVerifiedAt      *time.Time    `bson:"emailVerifiedAt,omitempty"`
 	CredentialGeneration int64         `bson:"credentialGeneration,omitempty"`
 	MFA                  *mfaDoc       `bson:"mfa,omitempty"`
+	// Avatar y Bio son el perfil de la spec 025; se omiten si no hay (sin null).
+	Avatar *avatarDoc `bson:"avatar,omitempty"`
+	Bio    *string    `bson:"bio,omitempty"`
+}
+
+// avatarDoc es la referencia de la foto de perfil (Art. 6.10): solo metadatos
+// verificados con Cloudinary, nunca el binario.
+type avatarDoc struct {
+	PublicID string `bson:"publicId"`
+	Width    int    `bson:"width"`
+	Height   int    `bson:"height"`
+	Format   string `bson:"format"`
+	Bytes    int64  `bson:"bytes"`
+	Delivery string `bson:"delivery"`
+}
+
+func toAvatarDoc(img *images.Image) *avatarDoc {
+	if img == nil {
+		return nil
+	}
+	return &avatarDoc{
+		PublicID: img.PublicID, Width: img.Width, Height: img.Height,
+		Format: img.Format, Bytes: img.Bytes, Delivery: string(img.Delivery),
+	}
+}
+
+func (a *avatarDoc) toDomain() *images.Image {
+	if a == nil || a.PublicID == "" {
+		return nil
+	}
+	return &images.Image{
+		PublicID: a.PublicID, Width: a.Width, Height: a.Height,
+		Format: a.Format, Bytes: a.Bytes, Delivery: images.Delivery(a.Delivery),
+	}
 }
 
 func toDoc(u domain.User) (userDoc, error) {
@@ -63,6 +98,8 @@ func toDoc(u domain.User) (userDoc, error) {
 		DeactivatedAt:        u.DeactivatedAt,
 		EmailVerifiedAt:      u.EmailVerifiedAt,
 		CredentialGeneration: u.CredentialGeneration,
+		Avatar:               toAvatarDoc(u.Avatar),
+		Bio:                  u.Bio,
 	}
 	if u.ID != "" {
 		id, err := bson.ObjectIDFromHex(u.ID)
@@ -94,6 +131,8 @@ func (d userDoc) toDomain() domain.User {
 		EmailVerifiedAt:      utcPtr(d.EmailVerifiedAt),
 		CredentialGeneration: d.CredentialGeneration,
 		MFA:                  d.MFA.toDomain(),
+		Avatar:               d.Avatar.toDomain(),
+		Bio:                  d.Bio,
 	}
 }
 
@@ -216,21 +255,9 @@ func (r *UserRepo) UpdateProfile(ctx context.Context, id string, p usecase.Profi
 	if err != nil {
 		return domain.User{}, domain.ErrUserNotFound
 	}
-	set := bson.D{{Key: "updatedAt", Value: now}}
-	if p.DisplayName != nil {
-		set = append(set, bson.E{Key: "displayName", Value: *p.DisplayName})
-	}
-	update := bson.D{{Key: "$set", Value: set}, {Key: "$inc", Value: bson.D{{Key: "version", Value: 1}}}}
-	if p.ClearPhone {
-		// Quitar un valor es $unset, nunca $set: null (spec 021, RF-10).
-		update = append(update, bson.E{Key: "$unset", Value: bson.D{{Key: "phone", Value: ""}}})
-	} else if p.Phone != nil {
-		sealed, err := r.sealPhone(id, p.Phone)
-		if err != nil {
-			return domain.User{}, err
-		}
-		set = append(set, bson.E{Key: "phone", Value: *sealed})
-		update[0].Value = set
+	update, err := r.profileUpdate(id, p, now)
+	if err != nil {
+		return domain.User{}, err
 	}
 	var d userDoc
 	err = r.col.FindOneAndUpdate(ctx,
@@ -245,6 +272,43 @@ func (r *UserRepo) UpdateProfile(ctx context.Context, id string, p usecase.Profi
 		return domain.User{}, fmt.Errorf("users: actualizar perfil: %w", err)
 	}
 	return r.userFrom(d)
+}
+
+// profileUpdate arma el $set/$unset de UpdateProfile. Quitar un valor es
+// $unset, nunca $set: null (spec 021, RF-10); el teléfono se cifra (spec 024).
+func (r *UserRepo) profileUpdate(id string, p usecase.ProfileChanges, now time.Time) (bson.D, error) {
+	set := bson.D{{Key: "updatedAt", Value: now}}
+	var unset bson.D
+	if p.DisplayName != nil {
+		set = append(set, bson.E{Key: "displayName", Value: *p.DisplayName})
+	}
+	switch {
+	case p.ClearPhone:
+		unset = append(unset, bson.E{Key: "phone", Value: ""})
+	case p.Phone != nil:
+		sealed, err := r.sealPhone(id, p.Phone)
+		if err != nil {
+			return nil, err
+		}
+		set = append(set, bson.E{Key: "phone", Value: *sealed})
+	}
+	switch {
+	case p.ClearAvatar:
+		unset = append(unset, bson.E{Key: "avatar", Value: ""})
+	case p.AvatarImage != nil:
+		set = append(set, bson.E{Key: "avatar", Value: toAvatarDoc(p.AvatarImage)})
+	}
+	switch {
+	case p.ClearBio:
+		unset = append(unset, bson.E{Key: "bio", Value: ""})
+	case p.Bio != nil:
+		set = append(set, bson.E{Key: "bio", Value: *p.Bio})
+	}
+	update := bson.D{{Key: "$set", Value: set}, {Key: "$inc", Value: bson.D{{Key: "version", Value: 1}}}}
+	if len(unset) > 0 {
+		update = append(update, bson.E{Key: "$unset", Value: unset})
+	}
+	return update, nil
 }
 
 // SwapPasswordHash updates Argon2 parameters only if the verified hash is still active.
@@ -335,8 +399,8 @@ func (r *UserRepo) LockActive(ctx context.Context, id string) (bool, error) {
 // Deactivate da de baja la cuenta activa (spec 021, RF-02, §5.2 de la spec): deja
 // solo los campos que se conservan. Reemplaza correo y nombre, fija estado y
 // fecha de baja, marca deletionPending (hay pasos posteriores al commit) y
-// QUITA con $unset passwordHash, phone, suspendedUntil, role, ratingSum y
-// ratingCount; ningún campo queda en null. acceptedTermsAt se conserva (D-6).
+// QUITA con $unset passwordHash, phone, suspendedUntil, role, ratingSum,
+// ratingCount, avatar y bio (spec 025); ningún campo queda en null. acceptedTermsAt se conserva (D-6).
 // El correo anónimo es único, así que el índice se conserva y el original
 // queda libre. Si la cuenta no existe o ya no está activa devuelve
 // domain.ErrUserNotFound (el cerrojo status: active hace la baja atómica).
@@ -362,6 +426,9 @@ func (r *UserRepo) Deactivate(ctx context.Context, id, anonymizedEmail string, n
 				{Key: "emailVerifiedAt", Value: ""}, {Key: "credentialGeneration", Value: ""},
 				// Todo el material del segundo factor se borra con la cuenta (spec 019).
 				{Key: "mfa", Value: ""},
+				// La foto de perfil y la biografía se van con la cuenta (spec 025,
+				// RF-08); el borrado en Cloudinary lo encola la baja.
+				{Key: "avatar", Value: ""}, {Key: "bio", Value: ""},
 			}},
 			{Key: "$inc", Value: bson.D{{Key: "version", Value: 1}}},
 		})
