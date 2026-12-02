@@ -36,7 +36,7 @@
   - Aceptación: ausente / `null` / valor para `avatar` y `bio`; respuestas con `avatar.url` y `thumbUrl` y `bio` omitidos si no hay; 401; mass assignment sigue en verde
   - Refs: RF-06, RF-07 · CA-02, CA-06, CA-07
 
-- [ ] **T007** Integración y seguridad de punta a punta
+- [x] **T007** Integración y seguridad de punta a punta
   - Archivos: `internal/auth/adapter/http/profile_integration_test.go` (nuevo)
   - Aceptación: con MongoDB (testcontainers) y Cloudinary falso: poner, reemplazar (job), quitar, IDOR (foto ajena y de `item_photo`) → 400 sin cambios, 401, baja deja job y documento sin `avatar`/`bio`/`phone`, dos PATCH concurrentes no dejan huérfana sin job
   - Refs: RNF-02, RNF-03 · CA-03, CA-04, CA-07, CA-08
