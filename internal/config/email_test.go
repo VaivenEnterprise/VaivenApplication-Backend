@@ -17,6 +17,7 @@ func smtpEnv() env {
 	e["SMTP_USERNAME"] = "test-relay-account"
 	e["SMTP_PASSWORD"] = "test-relay-credential"
 	e["EMAIL_CHALLENGE_SECRET"] = strings.Repeat("s", 32)
+	e["EMAIL_LINK_BASE_URL"] = "https://api.example.com:8443"
 	return e
 }
 
@@ -75,5 +76,71 @@ func TestSMTPInvalidSettings(t *testing.T) {
 			_, err := load(e.lookup)
 			require.ErrorContains(t, err, test.key)
 		})
+	}
+}
+
+func TestEmailVerificationRequiredConfig(t *testing.T) { // spec 026, RF-01
+	// Por defecto sigue a SMTP_ENABLED.
+	cfg, err := load(valid().lookup)
+	require.NoError(t, err)
+	require.False(t, cfg.SMTP.VerificationRequired)
+	require.Equal(t, DefaultVerifiedAppURL, cfg.SMTP.VerifiedAppURL)
+
+	e := smtpEnv()
+	e["EMAIL_LINK_BASE_URL"] = "https://api.example.com:8443/"
+	cfg, err = load(e.lookup)
+	require.NoError(t, err)
+	require.True(t, cfg.SMTP.VerificationRequired)
+	require.Equal(t, "https://api.example.com:8443", cfg.SMTP.LinkBaseURL)
+
+	e["EMAIL_VERIFICATION_REQUIRED"] = "false"
+	delete(e, "EMAIL_LINK_BASE_URL")
+	cfg, err = load(e.lookup)
+	require.NoError(t, err)
+	require.False(t, cfg.SMTP.VerificationRequired)
+
+	e = smtpEnv()
+	e["EMAIL_VERIFIED_APP_URL"] = "exp://192.168.1.5:8081/--/login"
+	cfg, err = load(e.lookup)
+	require.NoError(t, err)
+	require.Equal(t, "exp://192.168.1.5:8081/--/login", cfg.SMTP.VerifiedAppURL)
+
+	local := smtpEnv()
+	local["EMAIL_LINK_BASE_URL"] = "http://localhost:8080"
+	_, err = load(local.lookup)
+	require.NoError(t, err)
+
+	bad := map[string]env{
+		"obligatoria sin correo": func() env {
+			e := valid()
+			e["EMAIL_VERIFICATION_REQUIRED"] = "true"
+			return e
+		}(),
+		"sin enlace": func() env { e := smtpEnv(); delete(e, "EMAIL_LINK_BASE_URL"); return e }(),
+		"http público": func() env {
+			e := smtpEnv()
+			e["EMAIL_LINK_BASE_URL"] = "http://api.example.com"
+			return e
+		}(),
+		"con ruta": func() env {
+			e := smtpEnv()
+			e["EMAIL_LINK_BASE_URL"] = "https://api.example.com/x"
+			return e
+		}(),
+		"javascript": func() env {
+			e := smtpEnv()
+			e["EMAIL_VERIFIED_APP_URL"] = "javascript:alert(1)"
+			return e
+		}(),
+		"comillas": func() env {
+			e := smtpEnv()
+			e["EMAIL_VERIFIED_APP_URL"] = "https://x.example.com/\"onload"
+			return e
+		}(),
+	}
+	for name, e := range bad {
+		_, err := load(e.lookup)
+		require.Error(t, err, name)
+		require.Contains(t, err.Error(), "EMAIL_", name)
 	}
 }
