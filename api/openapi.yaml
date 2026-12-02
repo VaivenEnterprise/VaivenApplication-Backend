@@ -457,6 +457,13 @@ components:
           description: |
             La cuenta tiene la verificación en dos pasos (TOTP) activa (spec 019).
             Nunca incluye el secreto ni los códigos de recuperación.
+        avatar:
+          $ref: '#/components/schemas/Image'
+          description: Foto de perfil (spec 025). Se omite si no hay.
+        bio:
+          type: string
+          maxLength: 160
+          description: Biografía corta (spec 025). Se omite si no hay.
     PublicUser:
       type: object
       description: Perfil público; nunca incluye correo ni teléfono (Art. VI.4).
@@ -475,6 +482,13 @@ components:
         memberSince:
           type: string
           format: date-time
+        avatar:
+          $ref: '#/components/schemas/Image'
+          description: Foto de perfil (spec 025). Se omite si no hay o si la cuenta se dio de baja.
+        bio:
+          type: string
+          maxLength: 160
+          description: Biografía corta (spec 025). Se omite si no hay o si la cuenta se dio de baja.
     Tokens:
       type: object
       required: [accessToken, refreshToken, expiresIn]
@@ -668,6 +682,20 @@ components:
           type: [string, 'null']
           pattern: '^\+?[0-9]{10,15}$'
           description: 10 a 15 dígitos, con `+` opcional; null lo borra.
+        avatar:
+          description: |
+            Foto de perfil (spec 025). Un `ImageInput` subido con `purpose: avatar` por
+            la misma persona la pone o la reemplaza (la anterior se borra de Cloudinary);
+            null la quita. Una imagen de otra persona o de otro propósito da 400.
+          oneOf:
+            - $ref: '#/components/schemas/ImageInput'
+            - type: 'null'
+        bio:
+          type: [string, 'null']
+          maxLength: 160
+          description: |
+            Biografía corta (spec 025): hasta 160 caracteres y 3 líneas. null o ""
+            la quitan. Se revisa con la moderación de textos.
     DeleteMeRequest:
       type: object
       required: [password]
@@ -677,8 +705,10 @@ components:
           maxLength: 72
     ImagePurpose:
       type: string
-      enum: [item_photo, evidence]
-      description: item_photo es pública; evidence es privada (solo las partes de la reserva).
+      enum: [item_photo, evidence, avatar]
+      description: |
+        item_photo y avatar son públicas; evidence es privada (solo las partes de la reserva).
+        avatar es la foto de perfil (spec 025) y va a su propia carpeta.
     UploadSignatureRequest:
       type: object
       required: [purpose]

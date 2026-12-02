@@ -230,6 +230,17 @@ me:
     description: |
       Cambia solo los campos enviados (RF-08). `phone: null` borra el teléfono.
       El teléfono nunca aparece en el perfil público.
+
+      Foto de perfil y biografía (spec 025):
+      - `avatar: { "publicId": "…" }` pone o reemplaza la foto. Antes se pide una
+        firma con `purpose: avatar` y se sube a Cloudinary. El servidor verifica que
+        la imagen sea de quien la envía y del propósito `avatar`, que exista, que sea
+        jpg, jpeg, png o webp y que pese hasta 5 MB. La foto anterior se borra de
+        Cloudinary en segundo plano. Reenviar la foto actual no cambia nada.
+      - `avatar: null` quita la foto y la borra de Cloudinary.
+      - `bio` (hasta 160 caracteres y 3 líneas) se muestra en el perfil público;
+        `null` o `""` la quitan. Un texto rechazado por la moderación da 400.
+      - Si Cloudinary no responde, 503 y no cambia nada.
     parameters:
       - $ref: '../openapi.yaml#/components/parameters/RequestId'
     requestBody:
@@ -238,9 +249,19 @@ me:
         application/json:
           schema:
             $ref: '../openapi.yaml#/components/schemas/UpdateMeRequest'
-          example:
-            displayName: Ana López
-            phone: '+525512345678'
+          examples:
+            nombreYTelefono:
+              value:
+                displayName: Ana López
+                phone: '+525512345678'
+            fotoYBio:
+              value:
+                avatar:
+                  publicId: vaiven/staging/avatar/6730f1c2a9b3e4d5f6a7b8c9/1f0e2d3c4b5a69788796a5b4c3d2e1f0
+                bio: Presto herramientas de jardín en Coyoacán.
+            quitarFoto:
+              value:
+                avatar: null
     responses:
       '200':
         description: Perfil actualizado.
