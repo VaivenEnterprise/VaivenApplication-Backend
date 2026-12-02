@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"html/template"
 	"net/http"
+	"net/url"
+	"strings"
 
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/adapter/http/respond"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/domain"
@@ -17,6 +19,25 @@ const defaultVerifiedAppURL = "vaiven://login?verified=1"
 // linkPageCSP solo permite los estilos en línea de la página: sin scripts,
 // formularios, marcos ni recursos externos (RNF-03).
 const linkPageCSP = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+// safeAppURL devuelve raw si es un destino permitido para el botón de la
+// página (la app, Expo Go o una página https); si no, el destino por defecto.
+// Repite la validación de la configuración para no confiar en quien arma el
+// módulo (defensa en profundidad).
+func safeAppURL(raw string) string {
+	if raw == "" || strings.ContainsAny(raw, "\"'<> \r\n\t\\") {
+		return defaultVerifiedAppURL
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return defaultVerifiedAppURL
+	}
+	switch u.Scheme {
+	case "vaiven", "exp", "exps", "https":
+		return raw
+	}
+	return defaultVerifiedAppURL
+}
 
 type linkPageData struct {
 	OK     bool
@@ -46,6 +67,7 @@ func (h emailHandlers) verifyLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var page bytes.Buffer
+	// #nosec G203 -- h.appURL pasó por safeAppURL (esquemas vaiven, exp, exps o https, sin comillas ni espacios).
 	if err := linkPage.Execute(&page, linkPageData{OK: err == nil, AppURL: template.URL(h.appURL)}); err != nil {
 		respond.Error(w, r, err)
 		return

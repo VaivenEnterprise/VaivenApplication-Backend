@@ -43,10 +43,7 @@ type emailHandlers struct {
 }
 
 func newEmailHandlers(d ModuleDeps, dec decoder) emailHandlers {
-	appURL := d.VerifiedAppURL
-	if appURL == "" {
-		appURL = defaultVerifiedAppURL
-	}
+	appURL := safeAppURL(d.VerifiedAppURL)
 	return emailHandlers{
 		svc: d.Email, dec: dec, appURL: appURL,
 		identity: accountLimiter{primary: d.Limiter, fallback: d.LimiterFallback},

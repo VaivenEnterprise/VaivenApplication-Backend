@@ -133,3 +133,16 @@ func TestRegisterWithoutSessionAndLogin403(t *testing.T) { // RF-02, RF-03
 	require.Len(t, env.Error.Details, 1)
 	require.Equal(t, "email_not_verified", env.Error.Details[0].Issue)
 }
+
+func TestSafeAppURL(t *testing.T) { // RNF-03: defensa en profundidad del destino
+	for _, ok := range []string{"vaiven://login?verified=1", "exp://192.168.1.5:8081/--/login", "exps://x.example.com/a", "https://vaiven.example.com/listo"} {
+		require.Equal(t, ok, safeAppURL(ok))
+	}
+	for _, bad := range []string{"", "javascript:alert(1)", "data:text/html,x", "http://x.example.com", `vaiven://login"onmouseover`, "vaiven://a b", "https://x.example.com/<script>", "%zz"} {
+		require.Equal(t, defaultVerifiedAppURL, safeAppURL(bad), bad)
+	}
+	hs := emailRouter(t, &fakeAccountEmail{}, &fakeService{}, "javascript:alert(1)")
+	rec := hs.do(http.MethodGet, linkRoute+"t", "", "")
+	require.Contains(t, rec.Body.String(), `href="vaiven://login?verified=1"`)
+	require.NotContains(t, rec.Body.String(), "javascript")
+}
