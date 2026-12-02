@@ -63,7 +63,7 @@
   - Archivos: `internal/images/adapter/contentsafety/*`, `internal/images/adapter/cloudinary/urlbuilder.go` y pruebas
   - Aceptación: plan F2-A; sin SDK; pruebas con `httptest`; la llave nunca aparece en errores
 
-- [ ] **T013** Escaneo en `Resolve`, configuración y composición
+- [x] **T013** Escaneo en `Resolve`, configuración y composición
   - Archivos: `internal/images/{service.go, usecase/*}`, `internal/config/*`, `cmd/api/main.go`, `.env.example` y pruebas
   - Aceptación: CA-20 a CA-23
 

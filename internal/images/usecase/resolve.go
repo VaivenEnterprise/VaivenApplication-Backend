@@ -90,5 +90,44 @@ func (s *Service) Resolve(ctx context.Context, userID string, purpose domain.Pur
 	if len(details) > 0 {
 		return nil, shared.NewValidation(messageInvalidImages, details...)
 	}
+	if err := s.scan(ctx, purpose, field, images); err != nil {
+		return nil, err
+	}
 	return images, nil
+}
+
+// issueSensitive es el detalle de una imagen rechazada por Content Safety.
+const issueSensitive = "la imagen no cumple las reglas de contenido"
+
+// scan revisa las imágenes con Content Safety (spec 025, fase 2, RF-20 a
+// RF-23). Falla cerrado: si alguna no se puede revisar, service_unavailable y
+// nada se guarda. Las marcadas se borran de Cloudinary (mejor esfuerzo) y se
+// rechazan con validation_failed.
+func (s *Service) scan(ctx context.Context, purpose domain.Purpose, field string, images []domain.Image) error {
+	if s.d.Scanner == nil || !purpose.Moderated() {
+		return nil
+	}
+	var details []shared.Detail
+	var flagged []domain.Image
+	for i, img := range images {
+		v, err := s.d.Scanner.Scan(ctx, img)
+		if err != nil {
+			return domain.ErrUnavailable.Wrap(fmt.Errorf("images: revisar contenido: %w", err))
+		}
+		if v.Flagged {
+			details = append(details, shared.Detail{Field: fmt.Sprintf("%s[%d].publicId", field, i), Issue: issueSensitive})
+			flagged = append(flagged, img)
+		}
+	}
+	if len(flagged) == 0 {
+		return nil
+	}
+	if s.d.Remover != nil {
+		for _, img := range flagged {
+			// Mejor esfuerzo: si falla, la imagen queda huérfana pero nunca
+			// se guarda ni se muestra.
+			_ = s.d.Remover.Delete(ctx, img.Delivery.CloudinaryType(), img.PublicID)
+		}
+	}
+	return shared.NewValidation(messageInvalidImages, details...)
 }

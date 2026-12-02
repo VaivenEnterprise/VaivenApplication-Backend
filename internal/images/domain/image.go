@@ -43,6 +43,13 @@ func (p Purpose) Delivery() Delivery {
 	return DeliveryPublic
 }
 
+// Moderated indica si las imágenes del propósito se revisan con Content
+// Safety (spec 025, fase 2, RF-24): las evidencias no, porque una foto de un
+// daño puede marcarse sin serlo.
+func (p Purpose) Moderated() bool {
+	return p == PurposeItemPhoto || p == PurposeAvatar
+}
+
 // CloudinaryType es el «type» de Cloudinary de la entrega: "upload" (pública) o
 // "authenticated" (privada, RF-02).
 func (d Delivery) CloudinaryType() string {

@@ -298,7 +298,7 @@ func run() error {
 	// Fachada de imágenes (spec 004) y puerto compartido de moderación (Art.
 	// XII.4, filtro real de la spec 011, POL-16): se crean antes de auth porque
 	// el perfil los usa (spec 025); todos los módulos reciben la misma instancia.
-	imagesSvc, err := newImagesService(cfg)
+	imagesSvc, err := newImagesService(cfg, log)
 	if err != nil {
 		return err
 	}
@@ -741,15 +741,23 @@ func newImageDestroyer(cfg config.Config) (authusecase.ImageDestroyer, error) {
 }
 
 // newImagesService arma la fachada images.Service de la spec 004 (Cloudinary
-// sin SDK).
-func newImagesService(cfg config.Config) (imgport.Service, error) {
-	svc, err := images.New(images.Config{
+// sin SDK) con la revisión de imágenes sensibles de la spec 025 (fase 2) si
+// CONTENT_SAFETY_ENDPOINT está definida.
+func newImagesService(cfg config.Config, log *slog.Logger) (imgport.Service, error) {
+	icfg := images.Config{
 		CloudName:  cfg.Cloudinary.CloudName,
 		APIKey:     cfg.Cloudinary.APIKey,
 		APISecret:  cfg.Cloudinary.APISecret.Reveal(),
 		BaseFolder: cfg.Cloudinary.BaseFolder,
 		MaxBytes:   cfg.Images.MaxBytes,
-	})
+	}
+	if cs := cfg.Images.ContentSafety; cs.Enabled() {
+		icfg.ContentSafety = &images.ContentSafetyConfig{Endpoint: cs.Endpoint, Key: cs.Key.Reveal(), MinSeverity: cs.MinSeverity}
+		log.Info("revisión de imágenes sensibles activa", "minSeverity", cs.MinSeverity)
+	} else if cfg.AppEnv == config.EnvStaging || cfg.AppEnv == config.EnvProduction {
+		log.Warn("revisión de imágenes sensibles apagada: falta CONTENT_SAFETY_ENDPOINT (spec 025, fase 2)")
+	}
+	svc, err := images.New(icfg)
 	if err != nil {
 		return nil, fmt.Errorf("no se pudo configurar Cloudinary: %w", err)
 	}
