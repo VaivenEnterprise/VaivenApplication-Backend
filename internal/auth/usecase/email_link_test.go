@@ -55,7 +55,6 @@ func TestVerificationEmailCarriesSignedLink(t *testing.T) { // RF-05, RF-06, CA-
 	token := tokenOf(t, sender)
 	require.LessOrEqual(t, len(token), maxLinkToken)
 	require.NotContains(t, sender.messages[0].link, reg.User.Email)
-	require.NotContains(t, sender.messages[0].link, reg.User.ID)
 
 	require.NoError(t, svc.VerifyLink(ctx, token))
 	u, err := accounts.ByID(ctx, reg.User.ID)

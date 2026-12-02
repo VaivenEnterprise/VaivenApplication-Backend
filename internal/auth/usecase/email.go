@@ -272,11 +272,13 @@ func NewEmailErasure(challenges EmailChallenges, secret string) EmailErasure {
 const linkPath = "/api/v1/auth/email-verification/link?t="
 
 // linkToken firma el desafío para el enlace (spec 026, RF-06):
-// <clave>.<nonce>.<hmac>. La clave y el nonce no son secretos; la firma con
+// <userId>.<nonce>.<hmac>. El id y el nonce no son secretos; la firma con
 // EMAIL_CHALLENGE_SECRET impide fabricar o alterar el enlace, y el nonce lo
-// ata a un solo envío.
+// ata a un solo envío. La clave de búsqueda no viaja en el enlace: el servidor
+// la recalcula con HMAC (VerifyLink), así ningún dato de la URL llega tal cual
+// a la consulta.
 func (s *EmailService) linkToken(ch EmailChallenge) string {
-	return ch.Key + "." + ch.Nonce + "." + hex.EncodeToString(emailMAC(s.key, "verify-link", ch.Key, ch.Nonce))
+	return ch.UserID + "." + ch.Nonce + "." + hex.EncodeToString(emailMAC(s.key, "verify-link", ch.UserID, ch.Nonce))
 }
 
 // verifyLink es la URL del botón del correo; vacía si no aplica.
@@ -301,12 +303,13 @@ func (s *EmailService) VerifyLink(ctx context.Context, token string) error {
 	if len(parts) != 3 {
 		return ErrInvalidEmailCode
 	}
-	key, nonce := parts[0], parts[1]
+	userID, nonce := parts[0], parts[1]
 	sig, err := hex.DecodeString(parts[2])
-	if err != nil || !hmac.Equal(sig, emailMAC(s.key, "verify-link", key, nonce)) {
+	if err != nil || !hmac.Equal(sig, emailMAC(s.key, "verify-link", userID, nonce)) {
 		return ErrInvalidEmailCode
 	}
-	ch, ok, err := s.d.Challenges.Find(ctx, key, s.now())
+	// La clave es un HMAC calculado por el servidor, igual que al encolar.
+	ch, ok, err := s.d.Challenges.Find(ctx, emailKey(s.key, domain.PurposeEmailVerification, userID), s.now())
 	if err != nil {
 		return ErrEmailUnavailable.Wrap(err)
 	}
