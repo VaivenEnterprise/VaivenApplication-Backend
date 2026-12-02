@@ -18,3 +18,10 @@ tests/kv/kv.test.mjs:generic-api-key:192
 # documentación, no un token emitido). La rama de MFA cambiará el ejemplo por
 # un marcador de baja entropía; mientras, se ignora esta huella histórica.
 ef92bd9e31d0c9a833da4055cff15ee20d31b43b:internal/adapter/http/docs/openapi.yaml:generic-api-key:318
+
+# Huellas tras la reescritura del historial del 2026-12-01 (mismos falsos positivos de arriba,
+# con los SHA nuevos) y su forma sin commit, que no depende de futuras reescrituras.
+3a97f08bd5bab4b1753035b61785b00912657bde:internal/adapter/http/docs/openapi.yaml:generic-api-key:318
+ab6603ea3aa7520b11688359708992dba4cdba0a:internal/platform/cloudinary/ping_test.go:generic-api-key:14
+internal/adapter/http/docs/openapi.yaml:generic-api-key:318
+internal/platform/cloudinary/ping_test.go:generic-api-key:14
