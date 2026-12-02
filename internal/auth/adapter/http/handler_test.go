@@ -20,6 +20,7 @@ import (
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/domain"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/usecase"
+	images "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/images/domain"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/platform/redis"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/platform/security"
 )
@@ -44,6 +45,24 @@ type fakeService struct {
 	gotCode     string
 	enrollment  usecase.MFAEnrollment
 	recovery    []string
+
+	// Perfil (spec 025): si user no es nil, Me, UpdateProfile y PublicProfile
+	// lo devuelven en lugar de ana.
+	user *domain.User
+}
+
+func (f *fakeService) account() domain.User {
+	if f.user != nil {
+		return *f.user
+	}
+	return ana
+}
+
+func (f *fakeService) AvatarURLs(img images.Image) (images.URLs, bool) {
+	if img.PublicID == "sin-url" {
+		return images.URLs{}, false
+	}
+	return images.URLs{URL: "https://res.example/" + img.PublicID, ThumbURL: "https://res.example/t/" + img.PublicID}, true
 }
 
 var (
@@ -98,12 +117,12 @@ func (f *fakeService) Logout(_ context.Context, token string) error {
 
 func (f *fakeService) Me(_ context.Context, id string) (domain.User, error) {
 	f.gotUserID = id
-	return ana, f.err
+	return f.account(), f.err
 }
 
 func (f *fakeService) UpdateProfile(_ context.Context, id string, c usecase.ProfileChanges) (domain.User, error) {
 	f.gotUserID, f.gotChanges = id, c
-	return ana, f.err
+	return f.account(), f.err
 }
 
 func (f *fakeService) Deactivate(_ context.Context, id, pwd string) error {
@@ -113,7 +132,7 @@ func (f *fakeService) Deactivate(_ context.Context, id, pwd string) error {
 
 func (f *fakeService) PublicProfile(_ context.Context, id string) (domain.PublicUser, error) {
 	f.gotUserID = id
-	return ana.Public(), f.err
+	return f.account().Public(), f.err
 }
 
 type harness struct {

@@ -10,6 +10,8 @@ import (
 
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/audit"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/domain"
+	imgport "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/images/port"
+	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/moderation"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/usecase/ratelimit"
 )
 
@@ -85,6 +87,12 @@ type Deps struct {
 	// MFAAttemptsPerAccount son los intentos de código por cuenta cada 15 min
 	// (10 por defecto).
 	MFAAttemptsPerAccount int
+
+	// Perfil (spec 025). Avatars verifica la foto de perfil con Cloudinary y
+	// calcula sus URL; nil = poner foto responde 503. Moderation revisa la
+	// biografía; nil = moderation.AllowAll.
+	Avatars    imgport.Service
+	Moderation moderation.Checker
 }
 
 // Service implementa los casos de uso de la cuenta.
@@ -101,6 +109,9 @@ func NewService(d Deps) (*Service, error) {
 	}
 	if d.Bookings == nil {
 		d.Bookings = NoActiveBookings{}
+	}
+	if d.Moderation == nil {
+		d.Moderation = moderation.AllowAll{}
 	}
 	if d.Now == nil {
 		d.Now = time.Now

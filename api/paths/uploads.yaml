@@ -13,7 +13,8 @@ signature:
       `publicId`; el API secret nunca sale del servidor (RNF-01).
 
       - `item_photo` → `type: upload` (pública); `evidence` → `type: authenticated`
-        (privada, solo con URL firmada de 10 min).
+        (privada, solo con URL firmada de 10 min); `avatar` → `type: upload`
+        (pública, foto de perfil, spec 025), en `vaiven/<env>/avatar/<userId>/`.
       - Después, las demás rutas reciben la imagen como `ImageInput`
         (`{ "publicId": "…" }`) y el servidor la verifica con Cloudinary: que sea
         de quien la envía, formato jpg, jpeg, png o webp y ≤ 5 MB (POL-13).

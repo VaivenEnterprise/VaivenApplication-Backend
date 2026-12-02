@@ -119,6 +119,10 @@ func TestSignatureOK(t *testing.T) { // CA-01
 	if rec := post(h, `{"purpose":"evidence"}`, "u1"); !strings.Contains(rec.Body.String(), `"type":"authenticated"`) {
 		t.Errorf("evidencia = %s", rec.Body.String())
 	}
+	// Spec 025: la foto de perfil se firma con su propio propósito.
+	if rec := post(h, `{"purpose":"avatar"}`, "u1"); rec.Code != http.StatusOK || svc.gotPurpose != domain.PurposeAvatar {
+		t.Errorf("avatar = %d %s", rec.Code, rec.Body.String())
+	}
 }
 
 func TestSignatureErrors(t *testing.T) {
@@ -127,7 +131,7 @@ func TestSignatureErrors(t *testing.T) {
 	if rec := post(h, `{"purpose":"item_photo"}`, ""); rec.Code != http.StatusUnauthorized { // CA-05
 		t.Errorf("sin sesión = %d", rec.Code)
 	}
-	for name, body := range map[string]string{"propósito inválido": `{"purpose":"avatar"}`, "sin propósito": `{}`, "JSON roto": `{`, "dos objetos": `{}{}`} {
+	for name, body := range map[string]string{"propósito inválido": `{"purpose":"profile"}`, "sin propósito": `{}`, "JSON roto": `{`, "dos objetos": `{}{}`} {
 		if rec := post(h, body, "u1"); rec.Code != http.StatusBadRequest || code(t, rec) != "validation_failed" {
 			t.Errorf("%s = %d %s", name, rec.Code, rec.Body.String())
 		}

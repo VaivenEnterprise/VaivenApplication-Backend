@@ -24,7 +24,7 @@ import (
 // signatureRequest se valida en la frontera con validator/v10 (Art. VI.2) y
 // otra vez en el dominio (Purpose.Valid).
 type signatureRequest struct {
-	Purpose string `json:"purpose" validate:"required,oneof=item_photo evidence"`
+	Purpose string `json:"purpose" validate:"required,oneof=item_photo evidence avatar"`
 }
 
 type signatureResponse struct {

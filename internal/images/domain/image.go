@@ -16,11 +16,13 @@ type Purpose string
 const (
 	PurposeItemPhoto Purpose = "item_photo"
 	PurposeEvidence  Purpose = "evidence"
+	// PurposeAvatar es la foto de perfil (spec 025): pública, en su carpeta.
+	PurposeAvatar Purpose = "avatar"
 )
 
 // Valid indica si el propósito existe.
 func (p Purpose) Valid() bool {
-	return p == PurposeItemPhoto || p == PurposeEvidence
+	return p == PurposeItemPhoto || p == PurposeEvidence || p == PurposeAvatar
 }
 
 // Delivery indica cómo se entrega la imagen (Art. 6.10 de la constitución).
@@ -33,7 +35,7 @@ const (
 )
 
 // Delivery devuelve la entrega de cada propósito (plan P-07): las fotos de
-// objetos son públicas y las evidencias, privadas.
+// objetos y de perfil son públicas y las evidencias, privadas.
 func (p Purpose) Delivery() Delivery {
 	if p == PurposeEvidence {
 		return DeliveryAuthenticated
@@ -136,7 +138,7 @@ func OwnedBy(publicID, base string, p Purpose, userID string) bool {
 var (
 	// ErrInvalidPurpose: propósito desconocido.
 	ErrInvalidPurpose = shared.NewValidation("Revisa los datos marcados.",
-		shared.Detail{Field: "purpose", Issue: "debe ser item_photo o evidence"})
+		shared.Detail{Field: "purpose", Issue: "debe ser item_photo, evidence o avatar"})
 	// ErrUnavailable: Cloudinary no responde; no se guardó nada (RF-08).
 	ErrUnavailable = shared.NewUnavailable("No pudimos procesar las imágenes por ahora. Intenta de nuevo en unos minutos.")
 )

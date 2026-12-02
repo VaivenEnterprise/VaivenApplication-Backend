@@ -8,9 +8,11 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	shared "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/domain"
+	images "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/images/domain"
 )
 
 // Role es el rol de una cuenta (RF-10).
@@ -41,6 +43,9 @@ const (
 	MaxPasswordLen    = 72
 	MinDisplayNameLen = 2
 	MaxDisplayNameLen = 40
+	// MaxBioLen y MaxBioLines limitan la biografía (spec 025, RF-05, C-2).
+	MaxBioLen   = 160
+	MaxBioLines = 3
 )
 
 // User es una cuenta de VAIVÉN. Una misma cuenta puede publicar y solicitar.
@@ -65,6 +70,10 @@ type User struct {
 	CredentialGeneration int64
 	// MFA es el segundo factor TOTP (spec 019); el valor cero es «sin factor».
 	MFA MFA
+	// Avatar es la foto de perfil verificada (spec 025); nil sin foto.
+	Avatar *images.Image
+	// Bio es la biografía corta (spec 025); nil sin biografía.
+	Bio *string
 }
 
 // IsActive indica si la cuenta puede iniciar sesión.
@@ -92,6 +101,8 @@ type PublicUser struct {
 	RatingAverage *float64
 	RatingCount   int64
 	MemberSince   time.Time
+	Avatar        *images.Image // spec 025; nil sin foto o tras la baja
+	Bio           *string       // spec 025; nil sin biografía o tras la baja
 }
 
 // Public devuelve el perfil público; una cuenta dada de baja se muestra como
@@ -108,6 +119,8 @@ func (u User) Public() PublicUser {
 		RatingAverage: u.RatingAverage(),
 		RatingCount:   u.RatingCount,
 		MemberSince:   u.CreatedAt,
+		Avatar:        u.Avatar,
+		Bio:           u.Bio,
 	}
 }
 
@@ -168,6 +181,34 @@ func ValidateDisplayName(name string) []shared.Detail {
 func ValidatePhone(phone string) []shared.Detail {
 	if !phonePattern.MatchString(phone) {
 		return []shared.Detail{{Field: "phone", Issue: "debe tener de 10 a 15 dígitos"}}
+	}
+	return nil
+}
+
+// NormalizeBio quita espacios en los extremos y unifica los saltos de línea
+// en LF (spec 025). Una biografía vacía tras normalizar significa «quitarla».
+func NormalizeBio(bio string) string {
+	bio = strings.ReplaceAll(bio, "\r\n", "\n")
+	return strings.TrimSpace(bio)
+}
+
+// ValidateBio revisa una biografía ya normalizada y no vacía: de 1 a 160
+// caracteres, hasta 3 líneas y sin caracteres de control salvo el salto de
+// línea (spec 025, RF-05, C-2).
+func ValidateBio(bio string) []shared.Detail {
+	n := utf8.RuneCountInString(bio)
+	switch {
+	case !utf8.ValidString(bio):
+		return []shared.Detail{{Field: "bio", Issue: "texto inválido"}}
+	case n < 1 || n > MaxBioLen:
+		return []shared.Detail{{Field: "bio", Issue: "debe tener de 1 a 160 caracteres"}}
+	case strings.Count(bio, "\n") > MaxBioLines-1:
+		return []shared.Detail{{Field: "bio", Issue: "debe tener como máximo 3 líneas"}}
+	}
+	for _, r := range bio {
+		if r != '\n' && (unicode.IsControl(r) || r == '\u2028' || r == '\u2029') {
+			return []shared.Detail{{Field: "bio", Issue: "tiene caracteres no permitidos"}}
+		}
 	}
 	return nil
 }
