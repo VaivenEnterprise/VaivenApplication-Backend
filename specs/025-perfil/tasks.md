@@ -44,3 +44,33 @@
 - [x] **T008** Cierre: `memoria.md`, verificación y PR
   - Archivos: `memoria.md`, `specs/025-perfil/tasks.md`
   - Aceptación: `go vet`, `golangci-lint`, `go test -race ./...` e integración en verde; PR a `develop` con Resumen, Validación y Seguridad; staging se despliega solo al fusionar (Art. XIII.5)
+
+## Fase 2 — Contenido sensible (aprobada el 2026-12-01)
+
+- [x] **T009** Spec, plan, tareas y contrato de la fase 2
+  - Archivos: `specs/025-perfil/*`, `api/openapi.yaml` y `api/paths/{items,uploads,auth}.yaml` (descripción del 400 y del 503), bundle
+  - Aceptación: RF-20 a RF-29 escritos; `make lint-api` sin errores
+
+- [ ] **T010** Filtro de groserías y lenguaje denigrante
+  - Archivos: `internal/moderation/{blocklist.go, filter.go}` y pruebas
+  - Aceptación: CA-24 y CA-25; las pruebas existentes del filtro siguen en verde
+
+- [ ] **T011** `displayName` moderado en registro y `PATCH /me`
+  - Archivos: `internal/auth/usecase/{register.go, profile.go}` y pruebas
+  - Aceptación: un nombre con una grosería da 400 en `displayName`
+
+- [ ] **T012** Adaptador de Azure AI Content Safety
+  - Archivos: `internal/images/adapter/contentsafety/*`, `internal/images/adapter/cloudinary/urlbuilder.go` y pruebas
+  - Aceptación: plan F2-A; sin SDK; pruebas con `httptest`; la llave nunca aparece en errores
+
+- [ ] **T013** Escaneo en `Resolve`, configuración y composición
+  - Archivos: `internal/images/{service.go, usecase/*}`, `internal/config/*`, `cmd/api/main.go`, `.env.example` y pruebas
+  - Aceptación: CA-20 a CA-23
+
+- [ ] **T014** Integración, verificación y PR
+  - Archivos: pruebas de integración, `memoria.md`, este archivo
+  - Aceptación: `go vet`, `golangci-lint`, `-race` e integración en verde; PR con Resumen, Validación y Seguridad
+
+- [ ] **T015** Despliegue de Content Safety en staging (`devops-mcp`, con aprobación)
+  - Aceptación: recurso F0 creado, variables cargadas y una foto de prueba marcada rechazada en staging
+

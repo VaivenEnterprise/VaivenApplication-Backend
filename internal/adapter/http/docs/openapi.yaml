@@ -599,6 +599,10 @@ paths:
         - `bio` (hasta 160 caracteres y 3 líneas) se muestra en el perfil público;
           `null` o `""` la quitan. Un texto rechazado por la moderación da 400.
         - Si Cloudinary no responde, 503 y no cambia nada.
+        - Fase 2: la foto se revisa con Azure AI Content Safety (una imagen
+          sensible da 400 en `avatar.publicId` y se borra; si la revisión no
+          responde, 503). `displayName` y `bio` rechazan groserías y lenguaje
+          discriminatorio con 400.
       parameters:
         - $ref: '#/components/parameters/RequestId'
       requestBody:
@@ -1382,6 +1386,9 @@ paths:
           (`{ "publicId": "…" }`) y el servidor la verifica con Cloudinary: que sea
           de quien la envía, formato jpg, jpeg, png o webp y ≤ 5 MB (POL-13).
         - Límite: 30 firmas por persona y por hora (RF-04).
+        - Las fotos `item_photo` y `avatar` se revisan además con Azure AI Content
+          Safety al usarlas (spec 025, fase 2): una imagen sensible se rechaza con
+          400 y se borra. Las evidencias no se revisan.
       parameters:
         - $ref: '#/components/parameters/RequestId'
       requestBody:
@@ -1587,8 +1594,12 @@ paths:
           `GET /items/price-suggestion`; el servidor la recalcula (RF-03).
         - `approxLocation` se redondea a 2 decimales antes de guardarse (RF-04).
         - `photos`: 1 a 5 imágenes subidas con propósito `item_photo` por la misma
-          persona (POL-13); el servidor las verifica con Cloudinary.
-        - Título, descripción y reglas pasan por moderación (RF-05).
+          persona (POL-13); el servidor las verifica con Cloudinary y revisa con
+          Azure AI Content Safety que no tengan contenido sensible (spec 025, fase 2):
+          una foto marcada da 400 «la imagen no cumple las reglas de contenido» y se
+          borra; si la revisión no responde, 503 y no se guarda nada.
+        - Título, descripción y reglas pasan por moderación (RF-05), que también
+          rechaza groserías y lenguaje discriminatorio (spec 025, fase 2).
         - Una cuenta suspendida recibe 403 (RF-12).
       parameters:
         - $ref: '#/components/parameters/RequestId'
@@ -2536,7 +2547,8 @@ paths:
       summary: Enviar un mensaje
       description: |
         Texto plano de 1 a 1000 caracteres, sin ser solo espacios (POL-11). Pasa por
-        moderación (400 con el motivo). Con `clientId` es idempotente: repetir el
+        moderación (400 con el motivo), que también rechaza groserías y lenguaje
+        discriminatorio (spec 025, fase 2). Con `clientId` es idempotente: repetir el
         mismo `clientId` devuelve el mensaje existente con 200 (CA-03).
 
         - Solo se escribe mientras la reserva esté `pending`, `accepted` o

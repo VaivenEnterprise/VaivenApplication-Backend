@@ -19,6 +19,9 @@ signature:
         (`{ "publicId": "…" }`) y el servidor la verifica con Cloudinary: que sea
         de quien la envía, formato jpg, jpeg, png o webp y ≤ 5 MB (POL-13).
       - Límite: 30 firmas por persona y por hora (RF-04).
+      - Las fotos `item_photo` y `avatar` se revisan además con Azure AI Content
+        Safety al usarlas (spec 025, fase 2): una imagen sensible se rechaza con
+        400 y se borra. Las evidencias no se revisan.
     parameters:
       - $ref: '../openapi.yaml#/components/parameters/RequestId'
     requestBody:
