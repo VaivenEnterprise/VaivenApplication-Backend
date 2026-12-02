@@ -67,7 +67,7 @@
   - Archivos: `internal/images/{service.go, usecase/*}`, `internal/config/*`, `cmd/api/main.go`, `.env.example` y pruebas
   - Aceptación: CA-20 a CA-23
 
-- [ ] **T014** Integración, verificación y PR
+- [x] **T014** Integración, verificación y PR
   - Archivos: pruebas de integración, `memoria.md`, este archivo
   - Aceptación: `go vet`, `golangci-lint`, `-race` e integración en verde; PR con Resumen, Validación y Seguridad
 
