@@ -572,3 +572,25 @@ var (
 	_ users.Admin              = (*UserRepo)(nil)
 	_ usecase.PendingDeletions = (*UserRepo)(nil)
 )
+
+// VerifyExistingBefore da por verificado el correo de las cuentas activas
+// creadas antes de cutoff que aún no lo tienen (spec 026, RF-10): las cuentas
+// de antes de la verificación obligatoria no tienen que verificar. Es
+// idempotente (solo toca las que no tienen emailVerifiedAt) y devuelve cuántas
+// cambió; no registra ids ni correos.
+func (r *UserRepo) VerifyExistingBefore(ctx context.Context, cutoff, now time.Time) (int64, error) {
+	res, err := r.col.UpdateMany(ctx,
+		bson.D{
+			{Key: "status", Value: string(domain.StatusActive)},
+			{Key: "emailVerifiedAt", Value: bson.D{{Key: "$exists", Value: false}}},
+			{Key: "createdAt", Value: bson.D{{Key: "$lt", Value: cutoff.UTC()}}},
+		},
+		bson.D{
+			{Key: "$set", Value: bson.D{{Key: "emailVerifiedAt", Value: now.UTC()}, {Key: "updatedAt", Value: now.UTC()}}},
+			{Key: "$inc", Value: bson.D{{Key: "version", Value: 1}}},
+		})
+	if err != nil {
+		return 0, fmt.Errorf("users: verificar cuentas existentes: %w", err)
+	}
+	return res.ModifiedCount, nil
+}

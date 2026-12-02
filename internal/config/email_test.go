@@ -144,3 +144,19 @@ func TestEmailVerificationRequiredConfig(t *testing.T) { // spec 026, RF-01
 		require.Contains(t, err.Error(), "EMAIL_", name)
 	}
 }
+
+func TestVerifyExistingBeforeConfig(t *testing.T) { // spec 026, RF-10
+	cfg, err := load(smtpEnv().lookup)
+	require.NoError(t, err)
+	require.True(t, cfg.SMTP.VerifyExistingBefore.Equal(DefaultVerifyExistingBefore))
+
+	e := smtpEnv()
+	e["EMAIL_VERIFY_EXISTING_BEFORE"] = "2026-12-03T08:30:00-06:00"
+	cfg, err = load(e.lookup)
+	require.NoError(t, err)
+	require.Equal(t, time.Date(2026, 12, 3, 14, 30, 0, 0, time.UTC), cfg.SMTP.VerifyExistingBefore)
+
+	e["EMAIL_VERIFY_EXISTING_BEFORE"] = "ayer"
+	_, err = load(e.lookup)
+	require.ErrorContains(t, err, "EMAIL_VERIFY_EXISTING_BEFORE")
+}

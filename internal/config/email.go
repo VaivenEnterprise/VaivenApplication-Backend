@@ -8,6 +8,10 @@ import (
 	"time"
 )
 
+// DefaultVerifyExistingBefore es el corte por defecto de la spec 026 (RF-10):
+// las cuentas creadas antes se dan por verificadas.
+var DefaultVerifyExistingBefore = time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+
 // DefaultVerifiedAppURL abre la app en el inicio de sesión tras verificar el
 // correo (spec 026, RF-07): esquema vaiven:// de app.config.ts.
 const DefaultVerifiedAppURL = "vaiven://login?verified=1"
@@ -31,6 +35,9 @@ type SMTP struct {
 	LinkBaseURL string
 	// VerifiedAppURL es a dónde lleva la página del enlace (EMAIL_VERIFIED_APP_URL).
 	VerifiedAppURL string
+	// VerifyExistingBefore es el corte de la spec 026 (RF-10): las cuentas
+	// creadas antes quedan verificadas al arrancar (EMAIL_VERIFY_EXISTING_BEFORE).
+	VerifyExistingBefore time.Time
 }
 
 func loadSMTP(r *reader, jwtSecret Secret) SMTP {
@@ -106,6 +113,14 @@ func loadVerification(r *reader, cfg *SMTP) {
 	}
 	if cfg.VerificationRequired && cfg.LinkBaseURL == "" {
 		r.fail("EMAIL_LINK_BASE_URL", "obligatoria con EMAIL_VERIFICATION_REQUIRED=true")
+	}
+	cfg.VerifyExistingBefore = DefaultVerifyExistingBefore
+	if raw, ok := r.value("EMAIL_VERIFY_EXISTING_BEFORE"); ok {
+		t, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			r.fail("EMAIL_VERIFY_EXISTING_BEFORE", "debe ser una fecha RFC 3339, p. ej. 2026-12-02T12:00:00Z")
+		}
+		cfg.VerifyExistingBefore = t.UTC()
 	}
 	cfg.VerifiedAppURL = r.text("EMAIL_VERIFIED_APP_URL", DefaultVerifiedAppURL)
 	if u, err := url.Parse(cfg.VerifiedAppURL); err != nil || !verifiedAppSchemes[u.Scheme] || strings.ContainsAny(cfg.VerifiedAppURL, "\"<>\r\n ") {

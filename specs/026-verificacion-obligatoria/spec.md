@@ -46,7 +46,7 @@ Hoy cualquiera puede registrarse con un correo que no es suyo y usar la app, por
 - **RF-07 Clic en el enlace.** `GET …/email-verification/link` verifica el correo (misma transacción y reglas que `…/confirm`) y responde una **página HTML** corta: «¡Listo! Tu correo está verificado.» con el botón **«Abrir VAIVÉN»** a `{EMAIL_VERIFIED_APP_URL}` (por defecto `vaiven://login?verified=1`), al que además redirige solo. Si el enlace venció o ya se usó: página «Este enlace ya no sirve» con el botón para abrir la app (desde el login se puede pedir otro). Nunca muestra el correo ni datos de la cuenta.
 - **RF-08 Reenviar sin sesión.** `POST /auth/email-verification/resend` con `{ "email": "…" }` encola el correo si la cuenta existe y no está verificada. Responde **202 siempre**, igual para cualquier correo (no revela si existe), con los mismos límites por IP y por correo que la recuperación.
 - **RF-09 Todas las cuentas.** La obligación aplica a todas las cuentas, `admin` incluidas (C-1).
-- **RF-10 Cuentas existentes.** No se migra nada: las cuentas sin `emailVerifiedAt` quedan sin verificar y siguen RF-03 al entrar (decisión de la persona responsable).
+- **RF-10 Cuentas existentes (cambio del 2026-12-02).** Las cuentas activas creadas **antes del corte** `EMAIL_VERIFY_EXISTING_BEFORE` (por defecto `2026-12-02T12:00:00Z`) quedan **verificadas**: al arrancar, la API les pone `emailVerifiedAt` una sola vez (idempotente; solo con la obligación activa). Las creadas después del corte deben verificar. Decisión de la persona responsable: «pon ya verificados los correos que ya existan».
 - **RF-11 Recuperación de contraseña.** El flujo no cambia. Al restablecer la contraseña con el código, el correo queda verificado (C-2): recibir el código prueba que la persona controla el correo.
 
 ## 5. Requisitos no funcionales
@@ -70,11 +70,13 @@ Hoy cualquiera puede registrarse con un correo que no es suyo y usar la app, por
 | CA-07 | Con la obligación apagada todo funciona como hoy y las pruebas existentes pasan. |
 | CA-08 | La API no arranca con `EMAIL_VERIFICATION_REQUIRED=true` y `SMTP_ENABLED=false`. |
 | CA-09 | Restablecer la contraseña con el código deja el correo verificado. |
+| CA-10 | Al arrancar con la obligación activa, las cuentas activas anteriores al corte quedan verificadas; las posteriores y las dadas de baja no; un segundo arranque no cambia nada. |
 
 ## 7. Decisiones (2026-12-02)
 
 - **C-1:** aplica a todas las cuentas, admins incluidos.
 - **C-2:** restablecer la contraseña verifica el correo.
+- **Existentes:** se dan por verificadas las anteriores al corte (reemplaza «verificar al entrar», 2026-12-02).
 - **C-3:** activa por defecto donde `SMTP_ENABLED=true` (staging y producción). Efecto conocido: hasta que la app tenga la pantalla «Revisa tu correo», tras registrarse la app no recibe sesión y al iniciar sesión verá el mensaje del 403; el enlace del correo sí funciona y lleva de vuelta al login.
 - El enlace usa `EMAIL_LINK_BASE_URL` (la URL pública de la API de cada entorno), definida en `deploy/docker-compose.yml` con el puerto del entorno.
 

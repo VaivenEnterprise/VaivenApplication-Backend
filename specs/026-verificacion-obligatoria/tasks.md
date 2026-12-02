@@ -9,3 +9,4 @@
 - [x] **T005** Cuenta: registro sin tokens, login, login MFA y refresh bloqueados
 - [x] **T006** HTTP: registro, página del enlace, reenvío y composición en `cmd/api`
 - [x] **T007** Integración, verificación (`vet`, `golangci-lint`, `-race`) y PR
+- [x] **T008** Cuentas existentes verificadas al arrancar (RF-10, CA-10): `UserRepo.VerifyExistingBefore`, `EMAIL_VERIFY_EXISTING_BEFORE` y llamada en `cmd/api`

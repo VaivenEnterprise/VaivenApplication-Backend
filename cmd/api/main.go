@@ -195,6 +195,16 @@ func run() error {
 		}
 		userRepo.WithPIICipher(piiCipher, cfg.Auth.PIIEncryptionEnabled)
 	}
+	// Spec 026, RF-10: con la verificación obligatoria, las cuentas de antes del
+	// corte quedan verificadas (idempotente; corre en cada réplica sin choque).
+	// Un fallo no impide arrancar: se reintenta en el próximo inicio.
+	if cfg.SMTP.VerificationRequired {
+		if n, err := userRepo.VerifyExistingBefore(ctx, cfg.SMTP.VerifyExistingBefore, time.Now()); err != nil {
+			log.Warn("no se pudieron dar por verificadas las cuentas existentes; se reintenta al reiniciar", "error", err)
+		} else {
+			log.Info("cuentas existentes dadas por verificadas", "cuentas", n, "corte", cfg.SMTP.VerifyExistingBefore)
+		}
+	}
 	refreshRepo := authmongo.NewRefreshRepo(db)
 	emailRepo := authmongo.NewEmailChallengeRepo(db)
 	// Bandeja de salida de la baja de cuenta (spec 021): sus índices se crean
