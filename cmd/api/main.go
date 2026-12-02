@@ -295,21 +295,27 @@ func run() error {
 		Jobs: deletionJobsRepo, Pending: userRepo, Images: imageDestroyer, Notices: noticeSender,
 	}
 
+	// Fachada de imágenes (spec 004) y puerto compartido de moderación (Art.
+	// XII.4, filtro real de la spec 011, POL-16): se crean antes de auth porque
+	// el perfil los usa (spec 025); todos los módulos reciben la misma instancia.
+	imagesSvc, err := newImagesService(cfg)
+	if err != nil {
+		return err
+	}
+	var mod moderation.Checker = moderation.NewFilter()
+
 	// Reservas reales (spec 007, RF-14): impiden dar de baja una cuenta (003)
 	// o eliminar un objeto (005) con reservas aceptadas o en curso.
-	authModule, authSvc, emailSvc, err := newAuthModule(cfg, log, userRepo, refreshRepo, emailRepo, limiter, bookingsmongo.NewUserActivity(db), revocations, deletion)
+	authModule, authSvc, emailSvc, err := newAuthModule(cfg, log, userRepo, refreshRepo, emailRepo, limiter, bookingsmongo.NewUserActivity(db), revocations, deletion,
+		profileDeps{Avatars: imagesSvc, Moderation: mod})
 	if err != nil {
 		return err
 	}
 
-	imagesModule, imagesSvc, err := newImagesModule(cfg, log, authModule, limiter)
+	imagesModule, err := newImagesModule(cfg, log, authModule, limiter, imagesSvc)
 	if err != nil {
 		return err
 	}
-
-	// Puerto compartido de moderación (Art. XII.4): el filtro real de la spec
-	// 011 (POL-16); todos los módulos reciben la misma instancia.
-	var mod moderation.Checker = moderation.NewFilter()
 
 	itemsModule, itemsSvc, err := newItemsModule(log, authModule, userRepo, imagesSvc, mod, itemRepo, bookingsmongo.NewItemActivity(db))
 	if err != nil {
@@ -617,10 +623,17 @@ type accountDeletion struct {
 	Audit   audit.Guard
 }
 
+// profileDeps son los puertos compartidos que usa el perfil (spec 025): la
+// foto se verifica con images.Service y la biografía con la moderación.
+type profileDeps struct {
+	Avatars    imgport.Service
+	Moderation moderation.Checker
+}
+
 // newAuthModule arma el módulo de la spec 003: argon2id, JWT, casos de uso y
 // rutas, con el límite de register, login y refresh sobre el limitador común.
 // Devuelve también los servicios que procesan bajas y correo en segundo plano.
-func newAuthModule(cfg config.Config, log *slog.Logger, users *authmongo.UserRepo, refresh *authmongo.RefreshRepo, emailRepo *authmongo.EmailChallengeRepo, limiter ratelimit.Limiter, bookings authusecase.ActiveBookingChecker, revocations revocation.Store, deletion accountDeletion) (*authhttp.Module, *authusecase.Service, *authusecase.EmailService, error) {
+func newAuthModule(cfg config.Config, log *slog.Logger, users *authmongo.UserRepo, refresh *authmongo.RefreshRepo, emailRepo *authmongo.EmailChallengeRepo, limiter ratelimit.Limiter, bookings authusecase.ActiveBookingChecker, revocations revocation.Store, deletion accountDeletion, profile profileDeps) (*authhttp.Module, *authusecase.Service, *authusecase.EmailService, error) {
 	jwt, err := security.NewJWTWithKeys(cfg.Auth.JWTKeys(), cfg.Auth.AccessTTL)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("no se pudo configurar JWT: %w", err)
@@ -667,6 +680,8 @@ func newAuthModule(cfg config.Config, log *slog.Logger, users *authmongo.UserRep
 		Limiter:               limiter,
 		LimiterFallback:       redis.NewMemoryLimiter(),
 		MFAAttemptsPerAccount: cfg.Auth.MFAAttemptsPerAccount,
+		Avatars:               profile.Avatars,
+		Moderation:            profile.Moderation,
 	})
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("no se pudo crear el servicio de auth: %w", err)
@@ -725,9 +740,9 @@ func newImageDestroyer(cfg config.Config) (authusecase.ImageDestroyer, error) {
 	return authimages.New(d)
 }
 
-// newImagesModule arma el módulo de la spec 004: Cloudinary sin SDK, la
-// fachada images.Service y POST /uploads/signature protegido por auth.
-func newImagesModule(cfg config.Config, log *slog.Logger, authModule *authhttp.Module, limiter ratelimit.Limiter) (*imageshttp.Module, imgport.Service, error) {
+// newImagesService arma la fachada images.Service de la spec 004 (Cloudinary
+// sin SDK).
+func newImagesService(cfg config.Config) (imgport.Service, error) {
 	svc, err := images.New(images.Config{
 		CloudName:  cfg.Cloudinary.CloudName,
 		APIKey:     cfg.Cloudinary.APIKey,
@@ -736,9 +751,14 @@ func newImagesModule(cfg config.Config, log *slog.Logger, authModule *authhttp.M
 		MaxBytes:   cfg.Images.MaxBytes,
 	})
 	if err != nil {
-		return nil, nil, fmt.Errorf("no se pudo configurar Cloudinary: %w", err)
+		return nil, fmt.Errorf("no se pudo configurar Cloudinary: %w", err)
 	}
-	mod, err := imageshttp.NewModule(imageshttp.ModuleDeps{
+	return svc, nil
+}
+
+// newImagesModule arma POST /uploads/signature (spec 004) protegido por auth.
+func newImagesModule(cfg config.Config, log *slog.Logger, authModule *authhttp.Module, limiter ratelimit.Limiter, svc imgport.Service) (*imageshttp.Module, error) {
+	return imageshttp.NewModule(imageshttp.ModuleDeps{
 		Service:           svc,
 		Authenticate:      authModule.Authenticate(),
 		Log:               log,
@@ -746,7 +766,6 @@ func newImagesModule(cfg config.Config, log *slog.Logger, authModule *authhttp.M
 		LimiterFallback:   redis.NewMemoryLimiter(),
 		SignaturesPerHour: cfg.Images.SignaturesPerHour,
 	})
-	return mod, svc, err
 }
 
 // newItemsModule arma el módulo de la spec 005: casos de uso de objetos con

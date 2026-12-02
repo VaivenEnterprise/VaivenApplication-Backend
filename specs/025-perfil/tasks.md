@@ -31,7 +31,7 @@
   - Aceptación: flujo de plan §3.3; job `image` solo al reemplazar o quitar (no si es la misma foto); Resolve o Cloudinary fallan → nada cambia; bio moderada; baja encola la foto de perfil
   - Refs: RF-02 a RF-06, RF-08 · CA-02 a CA-06, CA-08
 
-- [ ] **T006** HTTP de `PATCH /me`, `GET /me`, `GET /users/{id}` y composición
+- [x] **T006** HTTP de `PATCH /me`, `GET /me`, `GET /users/{id}` y composición
   - Archivos: `internal/auth/adapter/http/{dto.go, handler.go}` y pruebas, `cmd/api/main.go` (dependencias de `auth`)
   - Aceptación: ausente / `null` / valor para `avatar` y `bio`; respuestas con `avatar.url` y `thumbUrl` y `bio` omitidos si no hay; 401; mass assignment sigue en verde
   - Refs: RF-06, RF-07 · CA-02, CA-06, CA-07
