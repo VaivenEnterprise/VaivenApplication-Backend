@@ -77,6 +77,7 @@ func TestLoadDefaults(t *testing.T) {
 		Reco:        Reco{Enabled: false},
 		DocsEnabled: true,
 		Edge:        Edge{CompressionEnabled: true, GlobalRateLimitPerMin: DefaultGlobalRateLimitPerMin},
+		Telemetry:   Telemetry{Enabled: true, SampleRatio: 0.05, SlowThreshold: 1500 * time.Millisecond},
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("load:\n got %+v\nwant %+v", cfg, want)

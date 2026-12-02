@@ -78,6 +78,8 @@ func NewRouter(d Deps) http.Handler {
 		middleware.ClientIP(d.TrustedProxies),
 		middleware.SecurityHeaders(d.SecurityHeaders),
 		middleware.RequestID,
+		// Spec 027: la traza envuelve el log de la petición (traceId en el log).
+		middleware.Tracing(),
 		middleware.Logging(d.Log),
 		middleware.Recover(d.Log),
 		middleware.CORS(d.AllowedOrigins),

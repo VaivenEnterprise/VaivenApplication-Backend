@@ -64,6 +64,8 @@ type Config struct {
 	DocsEnabled bool
 	// Edge: compresión y proxies de confianza (spec 018, propuesta).
 	Edge Edge
+	// Telemetry: trazas de OpenTelemetry al log (spec 027).
+	Telemetry Telemetry
 }
 
 // IsProduction indica si el servicio corre en producción (logs en JSON, plan P-04).
@@ -149,6 +151,7 @@ func load(lookup lookupFunc) (Config, error) {
 	cfg.Reco = loadReco(&r)
 	cfg.DocsEnabled = loadDocs(&r, cfg.AppEnv)
 	cfg.Edge = loadEdge(&r, cfg.AppEnv)
+	cfg.Telemetry = loadTelemetry(&r)
 
 	if len(r.problems) > 0 {
 		return Config{}, &Error{Problems: r.problems}

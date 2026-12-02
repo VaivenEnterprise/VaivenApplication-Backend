@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/adapter/http/respond"
+
+	"go.opentelemetry.io/otel/trace"
 )
 
 // Logging registra cada petición al terminar (RF-11): método, ruta, estado,
@@ -20,13 +22,18 @@ func Logging(log *slog.Logger) func(http.Handler) http.Handler {
 
 			next.ServeHTTP(rec, r)
 
-			log.LogAttrs(r.Context(), slog.LevelInfo, "request",
+			attrs := []slog.Attr{
 				slog.String("method", r.Method),
 				slog.String("path", r.URL.Path),
 				slog.Int("status", rec.status),
 				slog.Float64("durationMs", float64(time.Since(start).Microseconds())/1000),
 				slog.String("requestId", respond.RequestID(r.Context())),
-			)
+			}
+			// Spec 027: une el log de la petición con su traza (si hay).
+			if sc := trace.SpanContextFromContext(r.Context()); sc.IsValid() {
+				attrs = append(attrs, slog.String("traceId", sc.TraceID().String()), slog.String("spanId", sc.SpanID().String()))
+			}
+			log.LogAttrs(r.Context(), slog.LevelInfo, "request", attrs...)
 		})
 	}
 }
