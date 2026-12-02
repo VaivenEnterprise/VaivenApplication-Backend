@@ -11,7 +11,7 @@
   - Aceptación: cambios de plan §2; `make lint-api` sin errores; bundle regenerado; solo campos opcionales nuevos (compatible)
   - Refs: RF-01, RF-02, RF-04 a RF-07 · CA-10
 
-- [ ] **T002** Imágenes: propósito `avatar`
+- [x] **T002** Imágenes: propósito `avatar`
   - Archivos: `internal/images/domain/image.go`, `internal/images/adapter/http/handler.go` y sus pruebas
   - Aceptación: firma con `avatar` → carpeta `…/avatar/<userId>/`, `type: upload`; `OwnedBy` rechaza otra persona y otro propósito; el resto de propósitos sin cambio
   - Refs: RF-01 · CA-01, CA-03

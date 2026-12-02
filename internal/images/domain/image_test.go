@@ -3,7 +3,7 @@ package domain
 import "testing"
 
 func TestPurposeAndDelivery(t *testing.T) {
-	if !PurposeItemPhoto.Valid() || !PurposeEvidence.Valid() || Purpose("avatar").Valid() || Purpose("").Valid() {
+	if !PurposeItemPhoto.Valid() || !PurposeEvidence.Valid() || !PurposeAvatar.Valid() || Purpose("profile").Valid() || Purpose("").Valid() {
 		t.Error("Valid")
 	}
 	if PurposeItemPhoto.Delivery() != DeliveryPublic || PurposeEvidence.Delivery() != DeliveryAuthenticated {
@@ -44,6 +44,9 @@ func TestPublicIDAndOwnership(t *testing.T) {
 		{"de otra persona", id, PurposeItemPhoto, "u2", false},
 		{"prefijo de usuario parecido", "vaiven/staging/item_photo/u10/abc", PurposeItemPhoto, "u1", false},
 		{"otro propósito", id, PurposeEvidence, "u1", false},
+		{"foto de objeto como avatar", id, PurposeAvatar, "u1", false},
+		{"avatar propio", "vaiven/staging/avatar/u1/abc", PurposeAvatar, "u1", true},
+		{"avatar de otra persona", "vaiven/staging/avatar/u2/abc", PurposeAvatar, "u1", false},
 		{"otra base", "vaiven/production/item_photo/u1/abc", PurposeItemPhoto, "u1", false},
 		{"sin archivo", "vaiven/staging/item_photo/u1/", PurposeItemPhoto, "u1", false},
 		{"subcarpeta", "vaiven/staging/item_photo/u1/x/abc", PurposeItemPhoto, "u1", false},
