@@ -588,6 +588,17 @@ paths:
       description: |
         Cambia solo los campos enviados (RF-08). `phone: null` borra el teléfono.
         El teléfono nunca aparece en el perfil público.
+
+        Foto de perfil y biografía (spec 025):
+        - `avatar: { "publicId": "…" }` pone o reemplaza la foto. Antes se pide una
+          firma con `purpose: avatar` y se sube a Cloudinary. El servidor verifica que
+          la imagen sea de quien la envía y del propósito `avatar`, que exista, que sea
+          jpg, jpeg, png o webp y que pese hasta 5 MB. La foto anterior se borra de
+          Cloudinary en segundo plano. Reenviar la foto actual no cambia nada.
+        - `avatar: null` quita la foto y la borra de Cloudinary.
+        - `bio` (hasta 160 caracteres y 3 líneas) se muestra en el perfil público;
+          `null` o `""` la quitan. Un texto rechazado por la moderación da 400.
+        - Si Cloudinary no responde, 503 y no cambia nada.
       parameters:
         - $ref: '#/components/parameters/RequestId'
       requestBody:
@@ -596,9 +607,19 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/UpdateMeRequest'
-            example:
-              displayName: Ana López
-              phone: '+525512345678'
+            examples:
+              nombreYTelefono:
+                value:
+                  displayName: Ana López
+                  phone: '+525512345678'
+              fotoYBio:
+                value:
+                  avatar:
+                    publicId: vaiven/staging/avatar/6730f1c2a9b3e4d5f6a7b8c9/1f0e2d3c4b5a69788796a5b4c3d2e1f0
+                  bio: Presto herramientas de jardín en Coyoacán.
+              quitarFoto:
+                value:
+                  avatar: null
       responses:
         '200':
           description: Perfil actualizado.
@@ -939,6 +960,7 @@ paths:
                 ratingAverage: null
                 ratingCount: 0
                 memberSince: '2026-11-06T18:00:00Z'
+                bio: Presto herramientas de jardín en Coyoacán.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -1354,7 +1376,8 @@ paths:
         `publicId`; el API secret nunca sale del servidor (RNF-01).
 
         - `item_photo` → `type: upload` (pública); `evidence` → `type: authenticated`
-          (privada, solo con URL firmada de 10 min).
+          (privada, solo con URL firmada de 10 min); `avatar` → `type: upload`
+          (pública, foto de perfil, spec 025), en `vaiven/<env>/avatar/<userId>/`.
         - Después, las demás rutas reciben la imagen como `ImageInput`
           (`{ "publicId": "…" }`) y el servidor la verifica con Cloudinary: que sea
           de quien la envía, formato jpg, jpeg, png o webp y ≤ 5 MB (POL-13).
@@ -4037,6 +4060,13 @@ components:
           description: |
             La cuenta tiene la verificación en dos pasos (TOTP) activa (spec 019).
             Nunca incluye el secreto ni los códigos de recuperación.
+        avatar:
+          $ref: '#/components/schemas/Image'
+          description: Foto de perfil (spec 025). Se omite si no hay.
+        bio:
+          type: string
+          maxLength: 160
+          description: Biografía corta (spec 025). Se omite si no hay.
     PublicUser:
       type: object
       description: Perfil público; nunca incluye correo ni teléfono (Art. VI.4).
@@ -4062,6 +4092,13 @@ components:
         memberSince:
           type: string
           format: date-time
+        avatar:
+          $ref: '#/components/schemas/Image'
+          description: Foto de perfil (spec 025). Se omite si no hay o si la cuenta se dio de baja.
+        bio:
+          type: string
+          maxLength: 160
+          description: Biografía corta (spec 025). Se omite si no hay o si la cuenta se dio de baja.
     Tokens:
       type: object
       required:
@@ -4287,6 +4324,22 @@ components:
             - 'null'
           pattern: ^\+?[0-9]{10,15}$
           description: 10 a 15 dígitos, con `+` opcional; null lo borra.
+        avatar:
+          description: |
+            Foto de perfil (spec 025). Un `ImageInput` subido con `purpose: avatar` por
+            la misma persona la pone o la reemplaza (la anterior se borra de Cloudinary);
+            null la quita. Una imagen de otra persona o de otro propósito da 400.
+          oneOf:
+            - $ref: '#/components/schemas/ImageInput'
+            - type: 'null'
+        bio:
+          type:
+            - string
+            - 'null'
+          maxLength: 160
+          description: |
+            Biografía corta (spec 025): hasta 160 caracteres y 3 líneas. null o ""
+            la quitan. Se revisa con la moderación de textos.
     DeleteMeRequest:
       type: object
       required:
@@ -4300,7 +4353,10 @@ components:
       enum:
         - item_photo
         - evidence
-      description: item_photo es pública; evidence es privada (solo las partes de la reserva).
+        - avatar
+      description: |
+        item_photo y avatar son públicas; evidence es privada (solo las partes de la reserva).
+        avatar es la foto de perfil (spec 025) y va a su propia carpeta.
     UploadSignatureRequest:
       type: object
       required:

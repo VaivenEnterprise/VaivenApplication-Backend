@@ -33,6 +33,7 @@ userById:
               ratingAverage: null
               ratingCount: 0
               memberSince: '2026-11-06T18:00:00Z'
+              bio: Presto herramientas de jardín en Coyoacán.
       '401':
         $ref: '../openapi.yaml#/components/responses/Unauthorized'
       '404':

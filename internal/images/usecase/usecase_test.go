@@ -122,7 +122,12 @@ func TestSignature(t *testing.T) { // CA-01, RF-02, RF-03
 		t.Errorf("evidencia = %+v, %v", ev, err)
 	}
 
-	if _, err := s.Signature(context.Background(), "u1", "avatar"); !errors.Is(err, domain.ErrInvalidPurpose) {
+	av, err := s.Signature(context.Background(), "u1", domain.PurposeAvatar)
+	if err != nil || av.Type != "upload" || !strings.HasPrefix(av.PublicID, "vaiven/staging/avatar/u1/") || sg.got["type"] != "upload" {
+		t.Errorf("avatar = %+v, %v", av, err)
+	}
+
+	if _, err := s.Signature(context.Background(), "u1", "profile"); !errors.Is(err, domain.ErrInvalidPurpose) {
 		t.Errorf("propósito inválido = %v", err)
 	}
 	var de *shared.Error
@@ -206,7 +211,7 @@ func TestResolveRejects(t *testing.T) { // CA-02, CA-03, POL-13
 			}
 		})
 	}
-	if _, err := s.Resolve(ctx, "u1", "avatar", "photos", refs(mine("ok"))); !errors.Is(err, domain.ErrInvalidPurpose) {
+	if _, err := s.Resolve(ctx, "u1", "profile", "photos", refs(mine("ok"))); !errors.Is(err, domain.ErrInvalidPurpose) {
 		t.Errorf("propósito inválido = %v", err)
 	}
 	// La carpeta ajena se rechaza sin consultar a Cloudinary.
