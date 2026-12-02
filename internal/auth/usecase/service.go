@@ -38,6 +38,9 @@ type AuthResult struct {
 	MFARequired  bool
 	MFAToken     string
 	MFAExpiresIn time.Duration
+	// VerificationRequired indica que la cuenta se creó pero debe verificar su
+	// correo antes de entrar: no hay tokens (spec 026, RF-02).
+	VerificationRequired bool
 }
 
 // Deps son las dependencias del Service.
@@ -93,6 +96,12 @@ type Deps struct {
 	// biografía; nil = moderation.AllowAll.
 	Avatars    imgport.Service
 	Moderation moderation.Checker
+
+	// Verificación de correo obligatoria (spec 026). Con VerificationRequired,
+	// Verifier es obligatorio: manda el correo al registrarse y al intentar
+	// entrar sin verificar.
+	VerificationRequired bool
+	Verifier             Verifier
 }
 
 // Service implementa los casos de uso de la cuenta.
@@ -112,6 +121,9 @@ func NewService(d Deps) (*Service, error) {
 	}
 	if d.Moderation == nil {
 		d.Moderation = moderation.AllowAll{}
+	}
+	if d.VerificationRequired && d.Verifier == nil {
+		return nil, errors.New("auth: la verificación obligatoria necesita el servicio de correo")
 	}
 	if d.Now == nil {
 		d.Now = time.Now

@@ -29,7 +29,7 @@ func TestSendOverTLS(t *testing.T) {
 	} {
 		t.Run(test.mode, func(t *testing.T) {
 			sender, relay := testRelay(t, test.mode, true, false)
-			err := sender.Send(t.Context(), "owner@example.com", test.purpose, "01234567")
+			err := sender.Send(t.Context(), "owner@example.com", test.purpose, "01234567", "")
 			require.NoError(t, err)
 			select {
 			case message := <-relay:
@@ -45,11 +45,11 @@ func TestSendOverTLS(t *testing.T) {
 
 func TestSendRejectsUntrustedTLSAndSanitizesReplies(t *testing.T) {
 	sender, _ := testRelay(t, "implicit", false, false)
-	err := sender.Send(t.Context(), "owner@example.com", domain.PurposePasswordReset, "01234567")
+	err := sender.Send(t.Context(), "owner@example.com", domain.PurposePasswordReset, "01234567", "")
 	require.ErrorContains(t, err, "SMTP TLS handshake failed")
 
 	sender, _ = testRelay(t, "starttls", true, true)
-	err = sender.Send(t.Context(), "owner@example.com", domain.PurposePasswordReset, "01234567")
+	err = sender.Send(t.Context(), "owner@example.com", domain.PurposePasswordReset, "01234567", "")
 	require.EqualError(t, err, "SMTP recipient rejected")
 }
 
@@ -59,12 +59,12 @@ func TestSendRejectsInvalidMessageAndHonorsDeadline(t *testing.T) {
 	t.Cleanup(func() { _ = listener.Close() })
 	sender, err := New(relayConfig(listener, "starttls"))
 	require.NoError(t, err)
-	require.ErrorContains(t, sender.Send(t.Context(), "owner@example.com\r\nBcc: hidden@example.com", domain.PurposeEmailVerification, "01234567"), "invalid SMTP recipient")
-	require.ErrorContains(t, sender.Send(t.Context(), "owner@example.com", domain.PurposePasswordReset, "bad-code"), "invalid email code")
+	require.ErrorContains(t, sender.Send(t.Context(), "owner@example.com\r\nBcc: hidden@example.com", domain.PurposeEmailVerification, "01234567", ""), "invalid SMTP recipient")
+	require.ErrorContains(t, sender.Send(t.Context(), "owner@example.com", domain.PurposePasswordReset, "bad-code", ""), "invalid email code")
 
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
-	require.Error(t, sender.Send(ctx, "owner@example.com", domain.PurposePasswordReset, "01234567"))
+	require.Error(t, sender.Send(ctx, "owner@example.com", domain.PurposePasswordReset, "01234567", ""))
 	<-ctx.Done()
 	require.ErrorIs(t, ctx.Err(), context.DeadlineExceeded)
 }

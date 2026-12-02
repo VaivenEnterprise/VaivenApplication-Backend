@@ -183,6 +183,9 @@ func (s *Service) LoginMFA(ctx context.Context, in LoginMFAInput) (AuthResult, e
 		}
 		return AuthResult{}, domain.ErrInvalidMFACode
 	}
+	if err := s.requireVerified(ctx, u, false); err != nil {
+		return AuthResult{}, err
+	}
 	consumed, err := s.d.MFA.ConsumeMFAChallenge(ctx, u.ID, hash)
 	if err != nil {
 		return AuthResult{}, fmt.Errorf("auth: login mfa: %w", err)

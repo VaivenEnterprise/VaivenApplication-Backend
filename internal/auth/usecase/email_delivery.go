@@ -72,7 +72,7 @@ func (s *EmailService) deliver(ctx context.Context, ch EmailChallenge) (bool, er
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, deadline.Sub(s.now()))
 	defer cancel()
-	if err := s.d.Sender.Send(sendCtx, u.Email, ch.Purpose, code); err != nil {
+	if err := s.d.Sender.Send(sendCtx, u.Email, ch.Purpose, code, s.verifyLink(ch)); err != nil {
 		return false, s.retryDelivery(ctx, ch, err)
 	}
 	return true, s.d.Challenges.Release(ctx, ch, nil)

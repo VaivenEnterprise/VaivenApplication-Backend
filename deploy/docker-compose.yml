@@ -29,6 +29,9 @@ services:
     environment:
       APP_ENV: ${VAIVEN_ENV}
       HTTP_ADDR: ":8443"
+      # Enlace «Verificar mi correo» (spec 026): URL pública de la API del entorno
+      # (staging :8443, producción :443). Se puede sobrescribir con EMAIL_LINK_BASE_URL.
+      EMAIL_LINK_BASE_URL: ${EMAIL_LINK_BASE_URL:-https://vaiven-api.westus2.cloudapp.azure.com:${API_PORT:?falta API_PORT}}
       # Copia del certificado de Let's Encrypt legible por el usuario no root de
       # la imagen (la deja ahí deploy/certbot-deploy-hook.sh en cada renovación).
       TLS_CERT_FILE: /certs/fullchain.pem

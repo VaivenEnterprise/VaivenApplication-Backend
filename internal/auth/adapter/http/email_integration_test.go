@@ -38,6 +38,7 @@ type emailDelivery struct {
 	to      string
 	purpose domain.EmailPurpose
 	code    string
+	link    string
 }
 
 type emailMailbox struct {
@@ -45,8 +46,8 @@ type emailMailbox struct {
 	fail     bool
 }
 
-func (m *emailMailbox) Send(_ context.Context, to string, purpose domain.EmailPurpose, code string) error {
-	m.attempts = append(m.attempts, emailDelivery{to: to, purpose: purpose, code: code})
+func (m *emailMailbox) Send(_ context.Context, to string, purpose domain.EmailPurpose, code, link string) error {
+	m.attempts = append(m.attempts, emailDelivery{to: to, purpose: purpose, code: code, link: link})
 	if m.fail {
 		return errors.New("simulated delivery failure")
 	}

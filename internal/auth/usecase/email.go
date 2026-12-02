@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/domain"
@@ -34,6 +35,9 @@ type EmailDeps struct {
 	Sender     EmailSender
 	Secret     string
 	Now        func() time.Time
+	// LinkBaseURL es la URL pública de la API para el enlace del correo de
+	// verificación (spec 026, RF-05); vacía = el correo lleva solo el código.
+	LinkBaseURL string
 }
 
 // EmailService handles verification and recovery independently of login and registration.
@@ -228,6 +232,13 @@ func (s *EmailService) confirm(ctx context.Context, ch EmailChallenge, hash stri
 			return ErrInvalidEmailCode
 		}
 		if ch.Purpose == domain.PurposePasswordReset {
+			// Recibir el código prueba que la persona controla el correo (spec
+			// 026, RF-11): queda verificado.
+			if !u.EmailVerified() {
+				if _, err := s.d.Accounts.VerifyEmail(tx, u.ID, u.Email, now); err != nil {
+					return err
+				}
+			}
 			return s.d.Refresh.DeleteAllForUser(tx, u.ID)
 		}
 		return nil
@@ -255,4 +266,76 @@ func NewEmailErasure(challenges EmailChallenges, secret string) EmailErasure {
 		}
 		return challenges.DeleteForUser(ctx, userID, resetKey)
 	}
+}
+
+// linkPath es la ruta del enlace «Verificar mi correo» (api/paths/auth.yaml).
+const linkPath = "/api/v1/auth/email-verification/link?t="
+
+// linkToken firma el desafío para el enlace (spec 026, RF-06):
+// <userId>.<nonce>.<hmac>. El id y el nonce no son secretos; la firma con
+// EMAIL_CHALLENGE_SECRET impide fabricar o alterar el enlace, y el nonce lo
+// ata a un solo envío. La clave de búsqueda no viaja en el enlace: el servidor
+// la recalcula con HMAC (VerifyLink), así ningún dato de la URL llega tal cual
+// a la consulta.
+func (s *EmailService) linkToken(ch EmailChallenge) string {
+	return ch.UserID + "." + ch.Nonce + "." + hex.EncodeToString(emailMAC(s.key, "verify-link", ch.UserID, ch.Nonce))
+}
+
+// verifyLink es la URL del botón del correo; vacía si no aplica.
+func (s *EmailService) verifyLink(ch EmailChallenge) string {
+	if ch.Purpose != domain.PurposeEmailVerification || s.d.LinkBaseURL == "" {
+		return ""
+	}
+	return s.d.LinkBaseURL + linkPath + s.linkToken(ch)
+}
+
+// maxLinkToken acota el token que se acepta del enlace.
+const maxLinkToken = 256
+
+// VerifyLink verifica el correo con el token del enlace (spec 026, RF-07). Un
+// token alterado, vencido, ya usado o de un envío anterior da
+// ErrInvalidEmailCode, sin decir cuál de esos casos fue.
+func (s *EmailService) VerifyLink(ctx context.Context, token string) error {
+	if len(token) == 0 || len(token) > maxLinkToken {
+		return ErrInvalidEmailCode
+	}
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return ErrInvalidEmailCode
+	}
+	userID, nonce := parts[0], parts[1]
+	sig, err := hex.DecodeString(parts[2])
+	if err != nil || !hmac.Equal(sig, emailMAC(s.key, "verify-link", userID, nonce)) {
+		return ErrInvalidEmailCode
+	}
+	// La clave es un HMAC calculado por el servidor, igual que al encolar.
+	ch, ok, err := s.d.Challenges.Find(ctx, emailKey(s.key, domain.PurposeEmailVerification, userID), s.now())
+	if err != nil {
+		return ErrEmailUnavailable.Wrap(err)
+	}
+	if !ok || ch.Purpose != domain.PurposeEmailVerification || ch.Nonce != nonce {
+		return ErrInvalidEmailCode
+	}
+	return s.confirm(ctx, ch, "")
+}
+
+// ResendVerification encola otro correo de verificación sin sesión (spec 026,
+// RF-08) si existe una cuenta activa sin verificar con ese correo. No revela
+// nada: el resultado es el mismo exista o no la cuenta (RNF-01).
+func (s *EmailService) ResendVerification(ctx context.Context, email string) error {
+	email = domain.NormalizeEmail(email)
+	if details := domain.ValidateEmail(email); len(details) != 0 {
+		return shared.NewValidation("Revisa los datos marcados.", details...)
+	}
+	u, err := s.d.Accounts.ByEmail(ctx, email)
+	if domain.Is(err, domain.ErrUserNotFound) {
+		return nil
+	}
+	if err != nil {
+		return ErrEmailUnavailable.Wrap(err)
+	}
+	if !u.EmailEligible(domain.PurposeEmailVerification) {
+		return nil
+	}
+	return s.enqueue(ctx, domain.PurposeEmailVerification, u.ID)
 }

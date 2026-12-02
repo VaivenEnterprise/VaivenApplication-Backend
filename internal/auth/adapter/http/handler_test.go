@@ -49,6 +49,9 @@ type fakeService struct {
 	// Perfil (spec 025): si user no es nil, Me, UpdateProfile y PublicProfile
 	// lo devuelven en lugar de ana.
 	user *domain.User
+
+	// Spec 026: el registro responde sin sesión.
+	pendingVerification bool
 }
 
 func (f *fakeService) account() domain.User {
@@ -75,6 +78,9 @@ var (
 
 func (f *fakeService) Register(_ context.Context, in usecase.RegisterInput) (usecase.AuthResult, error) {
 	f.gotReg = in
+	if f.pendingVerification {
+		return usecase.AuthResult{User: ana, VerificationRequired: true}, f.err
+	}
 	return usecase.AuthResult{User: ana, Tokens: tokens}, f.err
 }
 

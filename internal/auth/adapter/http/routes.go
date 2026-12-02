@@ -32,6 +32,9 @@ type ModuleDeps struct {
 	CredentialGeneration CredentialGenerationChecker
 	// Email is nil when the transactional email routes are disabled.
 	Email EmailService
+	// VerifiedAppURL es a dónde lleva la página del enlace del correo (spec
+	// 026); vacía = vaiven://login?verified=1.
+	VerifiedAppURL string
 }
 
 // Module registra las rutas de auth, cuenta y usuarios bajo /api/v1 (RF-11).

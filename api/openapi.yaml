@@ -172,6 +172,10 @@ paths:
     $ref: './paths/auth.yaml#/requestEmailVerification'
   /api/v1/auth/email-verification/confirm:
     $ref: './paths/auth.yaml#/confirmEmailVerification'
+  /api/v1/auth/email-verification/link:
+    $ref: './paths/auth.yaml#/emailVerificationLink'
+  /api/v1/auth/email-verification/resend:
+    $ref: './paths/auth.yaml#/resendEmailVerification'
   /api/v1/auth/password-reset/request:
     $ref: './paths/auth.yaml#/requestPasswordReset'
   /api/v1/auth/password-reset/confirm:
@@ -504,12 +508,20 @@ components:
           description: Segundos de vida del token de acceso (900).
     AuthResult:
       type: object
-      required: [user, tokens]
+      description: |
+        Resultado de registro e inicio de sesión. Con la verificación de correo
+        obligatoria (spec 026), el registro devuelve `verificationRequired: true` y no
+        trae `tokens`; el login de una cuenta sin verificar responde 403 (ver
+        `EmailNotVerified`).
+      required: [user]
       properties:
         user:
           $ref: '#/components/schemas/User'
         tokens:
           $ref: '#/components/schemas/Tokens'
+        verificationRequired:
+          type: boolean
+          description: Solo en el registro con verificación obligatoria; la cuenta debe verificar su correo antes de entrar.
     MfaChallenge:
       type: object
       description: |
@@ -2201,6 +2213,29 @@ components:
             error:
               code: service_unavailable
               message: El servicio no está disponible por ahora. Intenta de nuevo en unos minutos.
+              requestId: 43d4c7dbb802d8b3711c8f4163ffc823
+    EmailNotVerified:
+      description: |
+        La contraseña es correcta pero el correo de la cuenta no está verificado (spec
+        026). Se envía (o reenvía) el correo con el enlace «Verificar mi correo». El
+        detalle `{ "field": "email", "issue": "email_not_verified" }` permite a la app
+        mostrar la pantalla «Revisa tu correo» con el botón para reenviarlo
+        (`POST /auth/email-verification/resend`). No es un código de error nuevo
+        (Art. IV.3).
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: forbidden
+              message: Verifica tu correo para entrar. Te enviamos un enlace a a***@example.com.
+              details:
+                - field: email
+                  issue: email_not_verified
               requestId: 43d4c7dbb802d8b3711c8f4163ffc823
     Forbidden:
       description: |

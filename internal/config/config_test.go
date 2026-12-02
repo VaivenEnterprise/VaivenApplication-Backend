@@ -67,6 +67,7 @@ func TestLoadDefaults(t *testing.T) {
 		},
 		Images: Images{MaxBytes: 5 * 1024 * 1024, SignaturesPerHour: 30, ContentSafety: ContentSafety{MinSeverity: 4}},
 		Push:   Push{Enabled: false, URL: DefaultExpoPushURL},
+		SMTP:   SMTP{VerifiedAppURL: DefaultVerifiedAppURL, VerifyExistingBefore: DefaultVerifyExistingBefore},
 		AI: AI{
 			Provider: AIProviderOpenAI, BaseURL: DefaultOpenAIBaseURL, Model: DefaultOpenAIModel,
 			DailyLimit: 20, AssistantDailyLimit: 30, AssistantRadiusKm: 10,

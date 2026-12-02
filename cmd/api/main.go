@@ -195,6 +195,16 @@ func run() error {
 		}
 		userRepo.WithPIICipher(piiCipher, cfg.Auth.PIIEncryptionEnabled)
 	}
+	// Spec 026, RF-10: con la verificación obligatoria, las cuentas de antes del
+	// corte quedan verificadas (idempotente; corre en cada réplica sin choque).
+	// Un fallo no impide arrancar: se reintenta en el próximo inicio.
+	if cfg.SMTP.VerificationRequired {
+		if n, err := userRepo.VerifyExistingBefore(ctx, cfg.SMTP.VerifyExistingBefore, time.Now()); err != nil {
+			log.Warn("no se pudieron dar por verificadas las cuentas existentes; se reintenta al reiniciar", "error", err)
+		} else {
+			log.Info("cuentas existentes dadas por verificadas", "cuentas", n, "corte", cfg.SMTP.VerifyExistingBefore)
+		}
+	}
 	refreshRepo := authmongo.NewRefreshRepo(db)
 	emailRepo := authmongo.NewEmailChallengeRepo(db)
 	// Bandeja de salida de la baja de cuenta (spec 021): sus índices se crean
@@ -655,6 +665,21 @@ func newAuthModule(cfg config.Config, log *slog.Logger, users *authmongo.UserRep
 		}
 		mfaStore, mfaCipher = users, c
 	}
+	// Correo transaccional (spec 023) antes que la cuenta: con la verificación
+	// obligatoria (spec 026) el servicio de la cuenta lo usa para mandar el
+	// enlace al registrarse y al intentar entrar sin verificar.
+	var emailSvc *authusecase.EmailService
+	var verifier authusecase.Verifier
+	if cfg.SMTP.Enabled {
+		emailSvc, err = newAuthEmailService(cfg.SMTP, authusecase.EmailDeps{
+			Challenges: emailRepo, Accounts: users, Refresh: refresh, Hasher: hasher, Tx: deletion.Tx,
+			LinkBaseURL: cfg.SMTP.LinkBaseURL,
+		})
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		verifier = emailSvc
+	}
 	svc, err := authusecase.NewService(authusecase.Deps{
 		Users:                 users,
 		Refresh:               refresh,
@@ -682,6 +707,8 @@ func newAuthModule(cfg config.Config, log *slog.Logger, users *authmongo.UserRep
 		MFAAttemptsPerAccount: cfg.Auth.MFAAttemptsPerAccount,
 		Avatars:               profile.Avatars,
 		Moderation:            profile.Moderation,
+		VerificationRequired:  cfg.SMTP.VerificationRequired,
+		Verifier:              verifier,
 	})
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("no se pudo crear el servicio de auth: %w", err)
@@ -696,15 +723,9 @@ func newAuthModule(cfg config.Config, log *slog.Logger, users *authmongo.UserRep
 		AccountLoginLimit:    cfg.Auth.LoginAttemptsPerAccount,
 		Revocations:          revocations,
 		CredentialGeneration: users.CurrentCredentialGeneration,
+		VerifiedAppURL:       cfg.SMTP.VerifiedAppURL,
 	}
-	var emailSvc *authusecase.EmailService
-	if cfg.SMTP.Enabled {
-		emailSvc, err = newAuthEmailService(cfg.SMTP, authusecase.EmailDeps{
-			Challenges: emailRepo, Accounts: users, Refresh: refresh, Hasher: hasher, Tx: deletion.Tx,
-		})
-		if err != nil {
-			return nil, nil, nil, err
-		}
+	if emailSvc != nil {
 		httpDeps.Email = emailSvc
 	}
 	mod, err := authhttp.NewModule(httpDeps)

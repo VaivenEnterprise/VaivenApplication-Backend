@@ -47,6 +47,12 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (AuthResult, error) 
 		return AuthResult{}, domain.ErrInvalidCredentials
 	}
 
+	// Spec 026: sin correo verificado no se abre sesión (tampoco el segundo
+	// factor); se le manda el enlace para verificar.
+	if err := s.requireVerified(ctx, *found, true); err != nil {
+		s.upgradeHash(ctx, found, in.Password)
+		return AuthResult{}, err
+	}
 	if found.MFA.Enabled() {
 		// Contraseña correcta, falta el segundo factor (spec 019, RF-05): sin
 		// tokens de sesión hasta verificar el código. El inicio de sesión de un
