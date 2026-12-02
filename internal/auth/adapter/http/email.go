@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
@@ -40,12 +41,13 @@ type emailHandlers struct {
 	requestLimit func(http.Handler) http.Handler
 	confirmLimit func(http.Handler) http.Handler
 	appURL       string // destino de la página del enlace (spec 026)
+	log          *slog.Logger
 }
 
 func newEmailHandlers(d ModuleDeps, dec decoder) emailHandlers {
 	appURL := safeAppURL(d.VerifiedAppURL)
 	return emailHandlers{
-		svc: d.Email, dec: dec, appURL: appURL,
+		svc: d.Email, dec: dec, appURL: appURL, log: d.Log,
 		identity: accountLimiter{primary: d.Limiter, fallback: d.LimiterFallback},
 		requestLimit: middleware.RateLimit(d.Limiter, d.LimiterFallback, middleware.RateLimitConfig{
 			Limit: d.LimitPerMinute, Window: time.Minute, KeyPrefix: "auth-email-request-ip:",
@@ -96,6 +98,9 @@ func (h emailHandlers) allow(w http.ResponseWriter, r *http.Request, purpose dom
 	if limiter.allowKey(r.Context(), prefix+h.svc.RateKey(purpose, target), emailIdentityWindow) {
 		return true
 	}
+	// Spec 027, RF-01: el bloqueo por identidad cuenta para la alerta de
+	// autenticación; el sujeto es la IP truncada, nunca el correo.
+	middleware.LogSecurityEvent(r.Context(), h.log, "ratelimit.blocked", "blocked", "medium", "auth-email-identity", middleware.ClientSubject(r))
 	w.Header().Set("Retry-After", strconv.Itoa(int(emailIdentityWindow/time.Second)))
 	respond.Failure(w, r, http.StatusTooManyRequests, "rate_limited", "Hiciste demasiadas solicitudes. Espera un momento e intenta de nuevo.")
 	return false
