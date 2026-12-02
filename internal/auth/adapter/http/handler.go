@@ -18,6 +18,7 @@ import (
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/domain"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/usecase"
 	shared "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/domain"
+	images "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/images/domain"
 )
 
 // Service son los casos de uso que usan los handlers. *usecase.Service lo cumple.
@@ -30,6 +31,8 @@ type Service interface {
 	UpdateProfile(ctx context.Context, userID string, in usecase.ProfileChanges) (domain.User, error)
 	Deactivate(ctx context.Context, userID, password string) error
 	PublicProfile(ctx context.Context, id string) (domain.PublicUser, error)
+	// AvatarURLs calcula url y thumbUrl de la foto de perfil (spec 025).
+	AvatarURLs(img images.Image) (images.URLs, bool)
 	// Segundo factor TOTP (spec 019).
 	LoginMFA(ctx context.Context, in usecase.LoginMFAInput) (usecase.AuthResult, error)
 	EnrollMFA(ctx context.Context, userID, password string) (usecase.MFAEnrollment, error)
@@ -75,7 +78,7 @@ func (h handlers) register(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	respond.JSON(w, http.StatusCreated, authResponse{User: toUserResponse(res.User), Tokens: toTokensResponse(res.Tokens)})
+	respond.JSON(w, http.StatusCreated, authResponse{User: toUserResponse(res.User, h.svc.AvatarURLs), Tokens: toTokensResponse(res.Tokens)})
 }
 
 func (h handlers) login(w http.ResponseWriter, r *http.Request) {
@@ -102,7 +105,7 @@ func (h handlers) login(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	respond.JSON(w, http.StatusOK, authResponse{User: toUserResponse(res.User), Tokens: toTokensResponse(res.Tokens)})
+	respond.JSON(w, http.StatusOK, authResponse{User: toUserResponse(res.User, h.svc.AvatarURLs), Tokens: toTokensResponse(res.Tokens)})
 }
 
 // loginMFA es el segundo paso del login (spec 019, RF-05).
@@ -118,7 +121,7 @@ func (h handlers) loginMFA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	respond.JSON(w, http.StatusOK, authResponse{User: toUserResponse(res.User), Tokens: toTokensResponse(res.Tokens)})
+	respond.JSON(w, http.StatusOK, authResponse{User: toUserResponse(res.User, h.svc.AvatarURLs), Tokens: toTokensResponse(res.Tokens)})
 }
 
 func (h handlers) enrollMFA(w http.ResponseWriter, r *http.Request) {
@@ -201,7 +204,7 @@ func (h handlers) getMe(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	respond.JSON(w, http.StatusOK, toUserResponse(u))
+	respond.JSON(w, http.StatusOK, toUserResponse(u, h.svc.AvatarURLs))
 }
 
 func (h handlers) updateMe(w http.ResponseWriter, r *http.Request) {
@@ -221,7 +224,7 @@ func (h handlers) updateMe(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	respond.JSON(w, http.StatusOK, toUserResponse(u))
+	respond.JSON(w, http.StatusOK, toUserResponse(u, h.svc.AvatarURLs))
 }
 
 func (h handlers) deleteMe(w http.ResponseWriter, r *http.Request) {
@@ -245,5 +248,5 @@ func (h handlers) getUser(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	respond.JSON(w, http.StatusOK, toPublicUserResponse(p))
+	respond.JSON(w, http.StatusOK, toPublicUserResponse(p, h.svc.AvatarURLs))
 }

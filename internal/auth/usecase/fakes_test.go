@@ -94,6 +94,18 @@ func (f *fakeUsers) UpdateProfile(_ context.Context, id string, p ProfileChanges
 		v := *p.Phone
 		u.Phone = &v
 	}
+	if p.ClearAvatar {
+		u.Avatar = nil
+	} else if p.AvatarImage != nil {
+		img := *p.AvatarImage
+		u.Avatar = &img
+	}
+	if p.ClearBio {
+		u.Bio = nil
+	} else if p.Bio != nil {
+		v := *p.Bio
+		u.Bio = &v
+	}
 	u.UpdatedAt = now
 	u.Version++
 	f.byID[id] = u
@@ -148,6 +160,7 @@ func (f *fakeUsers) Deactivate(_ context.Context, id, anonymizedEmail string, no
 		return domain.ErrUserNotFound
 	}
 	u.Email, u.DisplayName, u.Phone = anonymizedEmail, domain.DeletedDisplayName, nil
+	u.Avatar, u.Bio = nil, nil
 	u.PasswordHash, u.Role, u.SuspendedUntil, u.RatingSum, u.RatingCount = "", "", nil, 0, 0
 	u.Status, u.DeactivatedAt, u.UpdatedAt = domain.StatusDeactivated, &now, now
 	u.Version++

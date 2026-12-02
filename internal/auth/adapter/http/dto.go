@@ -15,6 +15,7 @@ import (
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/domain"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/usecase"
 	shared "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/domain"
+	images "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/images/domain"
 )
 
 // Peticiones (api/paths/auth.yaml). La frontera valida forma y tamaño con
@@ -73,26 +74,85 @@ type confirmPasswordResetRequest struct {
 	NewPassword string `json:"newPassword" validate:"required,max=72"`
 }
 
-// updateMeRequest distingue "phone" ausente (no cambia) de null (lo borra).
+// updateMeRequest distingue un campo ausente (no cambia) de null (lo borra)
+// en phone, avatar y bio (spec 025).
 type updateMeRequest struct {
 	DisplayName *string         `json:"displayName" validate:"omitempty,max=80"`
 	Phone       json.RawMessage `json:"phone"`
+	Avatar      json.RawMessage `json:"avatar"`
+	Bio         json.RawMessage `json:"bio"`
 }
+
+// avatarInput es el ImageInput del contrato: solo el publicId.
+type avatarInput struct {
+	PublicID string `json:"publicId"`
+}
+
+// maxBioBytes acota la biografía en la frontera (160 caracteres de hasta 4
+// bytes); la regla exacta la aplica el dominio.
+const maxBioBytes = 640
+
+// maxPublicIDLen es el máximo del contrato (ImageInput.publicId).
+const maxPublicIDLen = 255
 
 func (r updateMeRequest) changes() (usecase.ProfileChanges, error) {
 	c := usecase.ProfileChanges{DisplayName: r.DisplayName}
-	switch raw := bytes.TrimSpace(r.Phone); {
+	var details []shared.Detail
+	phone, clearPhone, err := optionalString(r.Phone)
+	if err != nil {
+		details = append(details, shared.Detail{Field: "phone", Issue: "debe ser texto o null"})
+	}
+	c.Phone, c.ClearPhone = phone, clearPhone
+
+	bio, clearBio, err := optionalString(r.Bio)
+	switch {
+	case err != nil:
+		details = append(details, shared.Detail{Field: "bio", Issue: "debe ser texto o null"})
+	case bio != nil && len(*bio) > maxBioBytes:
+		details = append(details, shared.Detail{Field: "bio", Issue: "es demasiado largo"})
+	}
+	c.Bio, c.ClearBio = bio, clearBio
+
+	switch raw := bytes.TrimSpace(r.Avatar); {
 	case len(raw) == 0:
 	case bytes.Equal(raw, []byte("null")):
-		c.ClearPhone = true
+		c.ClearAvatar = true
 	default:
-		var phone string
-		if err := json.Unmarshal(raw, &phone); err != nil {
-			return c, shared.NewValidation(messageInvalidData, shared.Detail{Field: "phone", Issue: "debe ser texto o null"})
+		var in avatarInput
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.DisallowUnknownFields()
+		switch err := dec.Decode(&in); {
+		case err != nil:
+			details = append(details, shared.Detail{Field: "avatar", Issue: "debe ser un objeto con publicId o null"})
+		case in.PublicID == "":
+			details = append(details, shared.Detail{Field: "avatar.publicId", Issue: "es obligatorio"})
+		case len(in.PublicID) > maxPublicIDLen:
+			details = append(details, shared.Detail{Field: "avatar.publicId", Issue: "es demasiado largo"})
+		default:
+			c.Avatar = &images.Ref{PublicID: in.PublicID}
 		}
-		c.Phone = &phone
+	}
+	if len(details) > 0 {
+		return c, shared.NewValidation(messageInvalidData, details...)
 	}
 	return c, nil
+}
+
+// optionalString lee un campo que puede faltar (nil, false), ser null
+// (nil, true) o ser texto (&s, false).
+func optionalString(raw json.RawMessage) (*string, bool, error) {
+	raw = bytes.TrimSpace(raw)
+	switch {
+	case len(raw) == 0:
+		return nil, false, nil
+	case bytes.Equal(raw, []byte("null")):
+		return nil, true, nil
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return nil, false, err
+	}
+	return &s, false, nil
 }
 
 // Respuestas (api/openapi.yaml: User, PublicUser, Tokens, AuthResult).
@@ -108,9 +168,41 @@ type userResponse struct {
 	EmailVerifiedAt *time.Time `json:"emailVerifiedAt,omitempty"`
 	// MFAEnabled indica si la cuenta tiene el segundo factor activo (spec 019).
 	MFAEnabled bool `json:"mfaEnabled"`
+	// Avatar y Bio son el perfil de la spec 025; se omiten si no hay.
+	Avatar *imageResponse `json:"avatar,omitempty"`
+	Bio    *string        `json:"bio,omitempty"`
 }
 
-func toUserResponse(u domain.User) userResponse {
+// imageResponse es el esquema Image del contrato (spec 004, RF-06 y RF-07).
+type imageResponse struct {
+	PublicID string `json:"publicId"`
+	Width    int    `json:"width"`
+	Height   int    `json:"height"`
+	Format   string `json:"format"`
+	Bytes    int64  `json:"bytes"`
+	Delivery string `json:"delivery"`
+	URL      string `json:"url"`
+	ThumbURL string `json:"thumbUrl"`
+}
+
+// avatarURLs calcula las URL de la foto; false la omite de la respuesta.
+type avatarURLs func(images.Image) (images.URLs, bool)
+
+func toImageResponse(img *images.Image, urls avatarURLs) *imageResponse {
+	if img == nil || urls == nil {
+		return nil
+	}
+	u, ok := urls(*img)
+	if !ok {
+		return nil
+	}
+	return &imageResponse{
+		PublicID: img.PublicID, Width: img.Width, Height: img.Height, Format: img.Format,
+		Bytes: img.Bytes, Delivery: string(img.Delivery), URL: u.URL, ThumbURL: u.ThumbURL,
+	}
+}
+
+func toUserResponse(u domain.User, urls avatarURLs) userResponse {
 	return userResponse{
 		ID:              u.ID,
 		Email:           u.Email,
@@ -122,6 +214,8 @@ func toUserResponse(u domain.User) userResponse {
 		CreatedAt:       u.CreatedAt.UTC(),
 		EmailVerifiedAt: u.EmailVerifiedAt,
 		MFAEnabled:      u.MFA.Enabled(),
+		Avatar:          toImageResponse(u.Avatar, urls),
+		Bio:             u.Bio,
 	}
 }
 
@@ -131,15 +225,20 @@ type publicUserResponse struct {
 	RatingAverage *float64  `json:"ratingAverage"`
 	RatingCount   int64     `json:"ratingCount"`
 	MemberSince   time.Time `json:"memberSince"`
+	// Avatar y Bio (spec 025) se omiten si no hay o tras la baja.
+	Avatar *imageResponse `json:"avatar,omitempty"`
+	Bio    *string        `json:"bio,omitempty"`
 }
 
-func toPublicUserResponse(p domain.PublicUser) publicUserResponse {
+func toPublicUserResponse(p domain.PublicUser, urls avatarURLs) publicUserResponse {
 	return publicUserResponse{
 		ID:            p.ID,
 		DisplayName:   p.DisplayName,
 		RatingAverage: p.RatingAverage,
 		RatingCount:   p.RatingCount,
 		MemberSince:   p.MemberSince.UTC(),
+		Avatar:        toImageResponse(p.Avatar, urls),
+		Bio:           p.Bio,
 	}
 }
 

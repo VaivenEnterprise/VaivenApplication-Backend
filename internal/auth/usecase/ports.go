@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/domain"
+	images "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/images/domain"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/usecase/erasure"
 )
 
@@ -32,11 +33,20 @@ type Users interface {
 }
 
 // ProfileChanges son los cambios de PATCH /me. Un campo nil no cambia;
-// ClearPhone borra el teléfono.
+// ClearPhone, ClearAvatar y ClearBio quitan el campo (con $unset, nunca null).
 type ProfileChanges struct {
 	DisplayName *string
 	Phone       *string
 	ClearPhone  bool
+	// Avatar es la referencia que envía el cliente (spec 025); el caso de uso
+	// la verifica con images.Service y deja el resultado en AvatarImage.
+	Avatar      *images.Ref
+	ClearAvatar bool
+	// AvatarImage es la foto ya verificada que guarda el repositorio. Solo la
+	// llena el caso de uso; el adaptador HTTP nunca la toca.
+	AvatarImage *images.Image
+	Bio         *string
+	ClearBio    bool
 }
 
 // RefreshTokens guarda los refresh tokens (solo su hash).

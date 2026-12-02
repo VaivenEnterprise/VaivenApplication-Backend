@@ -92,6 +92,9 @@ func UsersSchema() bson.M {
 			"emailVerifiedAt":      bson.M{"bsonType": "date"},
 			"credentialGeneration": bson.M{"bsonType": bson.A{"int", "long"}, "minimum": 0},
 			"mfa":                  mfaSchema(),
+			"avatar":               avatarSchema(),
+			// 160 caracteres de hasta 4 bytes; la regla exacta vive en el dominio.
+			"bio": bson.M{"bsonType": "string", "minLength": 1, "maxLength": 160},
 		},
 		"anyOf": bson.A{
 			bson.M{
@@ -240,4 +243,21 @@ func EnsureSchemas(ctx context.Context, db *drv.Database) (SchemaResult, error) 
 		}
 	}
 	return res, nil
+}
+
+// avatarSchema valida la foto de perfil (spec 025): la referencia de
+// Cloudinary del Art. 6.10, pública y de un formato permitido.
+func avatarSchema() bson.M {
+	return bson.M{
+		"bsonType": "object",
+		"required": bson.A{"publicId", "width", "height", "format", "bytes", "delivery"},
+		"properties": bson.M{
+			"publicId": bson.M{"bsonType": "string", "minLength": 1, "maxLength": 255},
+			"width":    bson.M{"bsonType": bson.A{"int", "long"}, "minimum": 0},
+			"height":   bson.M{"bsonType": bson.A{"int", "long"}, "minimum": 0},
+			"format":   bson.M{"bsonType": "string", "enum": bson.A{"jpg", "jpeg", "png", "webp"}},
+			"bytes":    bson.M{"bsonType": bson.A{"int", "long"}, "minimum": 1},
+			"delivery": bson.M{"bsonType": "string", "enum": bson.A{"public"}},
+		},
+	}
 }
