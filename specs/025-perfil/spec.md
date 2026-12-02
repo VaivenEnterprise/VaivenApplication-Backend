@@ -86,3 +86,44 @@ Hoy la persona solo puede cambiar su nombre y su teléfono (`PATCH /api/v1/me`).
 ## 9. Seguimientos detectados
 
 - `PATCH /items/{id}` con `photos` no borra las fotos anteriores en Cloudinary; podría reutilizar el mismo patrón de RF-03. Se anota para el dueño de la spec 005.
+
+---
+
+## Fase 2 — Contenido sensible: imágenes y lenguaje ofensivo
+
+- **Estado:** aprobada por la persona responsable el 2026-12-01 (eligió Azure AI Content Safety y pidió bloquear groserías y palabras denigrantes en objetos y mensajes).
+- **Rama y PR:** `feat/SPEC-25-Fase-2`. Depende de la fase 1 (PR #189).
+
+### F2-1. Por qué
+
+La fase 1 dejó la decisión C-4 en «sin moderación automática de imágenes». Además, el filtro de texto de la spec 011 (`moderation.Filter`) solo bloquea contenido sexual, armas, drogas y actividades ilegales: no detecta groserías ni insultos denigrantes. La persona responsable pidió que nada de eso se pueda publicar. Esta fase reemplaza C-4.
+
+### F2-2. Requisitos
+
+- **RF-20 Imágenes sensibles.** Toda foto de objeto (`item_photo`) y de perfil (`avatar`) se revisa con **Azure AI Content Safety** (Analyze Image, `api-version=2024-09-01`) dentro de `images.Service.Resolve`, después de verificar dueño, formato y tamaño. Se envía una copia reducida que genera Cloudinary (máximo 1024 × 1024, JPEG): Azure acepta hasta 4 MB.
+- **RF-21 Umbral.** Se rechaza si alguna categoría (Sexual, Violence, Hate o SelfHarm) llega a gravedad **4 o más** (escala 0, 2, 4, 6). El umbral se configura con `CONTENT_SAFETY_MIN_SEVERITY` (2, 4 o 6).
+- **RF-22 Rechazo.** Una imagen rechazada da `400 validation_failed` con detalle «la imagen no cumple las reglas de contenido» en su campo. Se borra de Cloudinary (mejor esfuerzo) y no se guarda nada.
+- **RF-23 Falla cerrada.** Si Content Safety no responde, devuelve error o se agota la cuota gratuita: `503 service_unavailable` y la imagen no se acepta.
+- **RF-24 Alcance.** Las evidencias (`evidence`, privadas) **no** se revisan: una foto de un daño puede marcarse sin serlo. Las imágenes ya guardadas no se revisan hacia atrás.
+- **RF-25 Activación.** La revisión se activa cuando hay `CONTENT_SAFETY_ENDPOINT` y `CONTENT_SAFETY_KEY`. Sin ellas queda apagada y la API avisa en el log al arrancar en staging o producción. El recurso de Azure (nivel F0, 5 000 imágenes al mes sin cobro) lo crea `devops-mcp` con aprobación humana (Art. XIII).
+- **RF-26 Groserías y lenguaje denigrante.** `moderation.Filter` agrega dos categorías: **lenguaje ofensivo** (groserías e insultos de uso común en México) y **lenguaje discriminatorio** (insultos por orientación, género, origen o discapacidad). Aplica en todos los lugares que ya usan el filtro: título, descripción y reglas de objetos, mensajes del chat, biografía, asistente y sugerencias de IA.
+- **RF-27 Evasión básica.** En esas dos categorías se detectan las variantes comunes: letras repetidas («pendejooo»), números o símbolos por letras («p3nd3jo») y letras separadas por espacios o signos («p.e.n.d.e.j.o»).
+- **RF-28 Sin falsos positivos obvios.** No se bloquean palabras con un uso legítimo frecuente en objetos («pinche de cocina», «perra» o «zorra» como animales, «pito» como silbato). Esas palabras quedan fuera de la lista o como excepción.
+- **RF-29 Nombre visible.** `displayName` (registro y `PATCH /me`) también pasa por el filtro de texto, porque es público.
+
+### F2-3. Seguridad
+
+- La llave de Content Safety es un secreto (`config.Secret`): nunca en logs ni respuestas; va en el entorno o en Key Vault (spec 024).
+- El adaptador solo descarga imágenes de `https://res.cloudinary.com/<cloud>/` (sin SSRF) y solo envía datos al endpoint configurado `https://*.cognitiveservices.azure.com`. Lee como máximo 4 MB y tiene tiempo de espera.
+- Los logs no incluyen la imagen, el `publicId` ni el texto rechazado; solo la categoría.
+
+### F2-4. Criterios de aceptación
+
+| # | Criterio |
+|---|---|
+| CA-20 | Una foto de objeto o de perfil marcada con gravedad ≥ 4 da 400, se borra de Cloudinary y no se guarda. |
+| CA-21 | Con Content Safety caído o con error, 503 y no se guarda nada. |
+| CA-22 | Las evidencias no se envían a Content Safety. |
+| CA-23 | Sin configuración la revisión está apagada y todo sigue como en la fase 1. |
+| CA-24 | Un objeto, un mensaje, una biografía o un nombre con una grosería o un insulto denigrante (incluidas las variantes de RF-27) da 400 con el motivo. |
+| CA-25 | Los textos legítimos de RF-28 se aceptan. |

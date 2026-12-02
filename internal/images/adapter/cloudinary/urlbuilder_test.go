@@ -111,3 +111,20 @@ func TestURLsErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestModerationURL(t *testing.T) { // spec 025, fase 2
+	b, err := NewURLBuilder("nube", "clave", "secreto", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := b.ModerationURL(domain.Image{PublicID: "vaiven/test/avatar/u1/a b", Format: "png", Delivery: domain.DeliveryPublic})
+	if err != nil || u != "https://res.cloudinary.com/nube/image/upload/c_limit,w_1024,h_1024,f_jpg,q_80/vaiven/test/avatar/u1/a%20b.jpg" {
+		t.Errorf("ModerationURL = %q, %v", u, err)
+	}
+	if _, err := b.ModerationURL(domain.Image{PublicID: "x", Delivery: domain.DeliveryAuthenticated}); err == nil {
+		t.Error("una imagen privada no se modera")
+	}
+	if _, err := b.ModerationURL(domain.Image{Delivery: domain.DeliveryPublic}); err == nil {
+		t.Error("sin publicId debe fallar")
+	}
+}

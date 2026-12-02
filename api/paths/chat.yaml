@@ -181,7 +181,8 @@ messages:
     summary: Enviar un mensaje
     description: |
       Texto plano de 1 a 1000 caracteres, sin ser solo espacios (POL-11). Pasa por
-      moderación (400 con el motivo). Con `clientId` es idempotente: repetir el
+      moderación (400 con el motivo), que también rechaza groserías y lenguaje
+      discriminatorio (spec 025, fase 2). Con `clientId` es idempotente: repetir el
       mismo `clientId` devuelve el mensaje existente con 200 (CA-03).
 
       - Solo se escribe mientras la reserva esté `pending`, `accepted` o

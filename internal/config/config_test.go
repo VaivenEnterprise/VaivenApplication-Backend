@@ -65,7 +65,7 @@ func TestLoadDefaults(t *testing.T) {
 			MFAEncryptionKey:        Secret(mfaKey),
 			MFAAttemptsPerAccount:   10,
 		},
-		Images: Images{MaxBytes: 5 * 1024 * 1024, SignaturesPerHour: 30},
+		Images: Images{MaxBytes: 5 * 1024 * 1024, SignaturesPerHour: 30, ContentSafety: ContentSafety{MinSeverity: 4}},
 		Push:   Push{Enabled: false, URL: DefaultExpoPushURL},
 		AI: AI{
 			Provider: AIProviderOpenAI, BaseURL: DefaultOpenAIBaseURL, Model: DefaultOpenAIModel,

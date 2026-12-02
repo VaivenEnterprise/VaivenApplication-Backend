@@ -79,3 +79,33 @@ Cambio **compatible**: solo campos opcionales nuevos y un valor de enum nuevo en
 | Borrado de la foto anterior falla | Job con reintento y arrendamiento (spec 021) |
 | Conflicto de escritura concurrente | La transacción de MongoDB reintenta; prueba de integración con dos PATCH en paralelo |
 | Documentos viejos sin `avatar`/`bio` | Campos opcionales; lectura tolera ausencia |
+
+---
+
+## Fase 2 — Contenido sensible
+
+### F2-A. Imágenes (Azure AI Content Safety, sin SDK)
+
+| Capa | Cambio |
+|---|---|
+| `images/usecase` | Puerto `ContentScanner { Scan(ctx, img) (ScanVerdict, error) }` (opcional en `Deps.Scanner`) y `Resources.Delete`. En `Resolve`, tras verificar todas las imágenes y solo para `item_photo` y `avatar`: escanear cada una; si alguna sale marcada, borrarla (mejor esfuerzo) y devolver 400; si el escáner falla, `ErrUnavailable` (falla cerrada) |
+| `images/adapter/cloudinary` | `URLBuilder.ModerationURL(img)`: `c_limit,w_1024,h_1024/f_jpg,q_80` |
+| `images/adapter/contentsafety` (nuevo) | Cliente `net/http`: descarga la copia reducida (solo `res.cloudinary.com/<cloud>/`, ≤ 4 MB, tiempo de espera de 10 s), la codifica en base64 y llama a `POST {endpoint}/contentsafety/image:analyze?api-version=2024-09-01` con `Ocp-Apim-Subscription-Key`. Marca si alguna categoría tiene `severity ≥ umbral`. Cualquier estado distinto de 200 es error |
+| `images` (`service.go`) | `Config.Scanner` arma el escáner con el URL builder; `nil` = apagado |
+| `config` | `CONTENT_SAFETY_ENDPOINT` (https, `*.cognitiveservices.azure.com`), `CONTENT_SAFETY_KEY` (`Secret`) y `CONTENT_SAFETY_MIN_SEVERITY` (2, 4 o 6; 4 por defecto). Si hay endpoint, la llave es obligatoria y al revés |
+| `cmd/api` | Pasa el escáner a `newImagesService`; avisa en el log si está apagado en staging o producción |
+
+### F2-B. Texto (`internal/moderation`)
+
+- `blocklist.go`: categorías `ofensivo` y `discriminatorio` con sus listas y excepciones (RF-28).
+- `filter.go`: para esas dos categorías, cada palabra (y la unión de letras sueltas consecutivas) se compara también en forma «canónica»: sustitución de números y símbolos comunes (`0→o`, `1→i`, `3→e`, `4→a`, `5→s`, `7→t`, `@→a`, `$→s`) y letras repetidas reducidas a una. Las listas se guardan en la misma forma canónica al cargar.
+- `auth/usecase`: `displayName` pasa por `Moderation.Check` en el registro y en `PATCH /me`.
+
+### F2-C. Pruebas
+
+- **Unitarias:** umbral y respuesta del adaptador con `httptest` (200 marcado y limpio, 429, 500, cuerpo inválido, host no permitido, imagen > 4 MB, llave nunca en errores); `Resolve` con escáner falso (rechazo y borrado, falla cerrada, evidencias sin escanear, apagado); filtro (groserías, variantes, excepciones).
+- **Integración:** la prueba de punta a punta de perfil con un Content Safety simulado; el flujo de objetos y chat que ya existe sigue en verde.
+
+### F2-D. Despliegue (pendiente, `devops-mcp`)
+
+Crear el recurso `Microsoft.CognitiveServices/accounts` de tipo `ContentSafety` en el nivel F0, en la misma suscripción, y cargar `CONTENT_SAFETY_ENDPOINT` y `CONTENT_SAFETY_KEY` en el entorno de staging. Nada de esto lo hace esta PR.

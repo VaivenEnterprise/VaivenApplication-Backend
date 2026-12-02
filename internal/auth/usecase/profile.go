@@ -121,18 +121,32 @@ func (s *Service) validateProfile(ctx context.Context, in *ProfileChanges) error
 	if len(details) > 0 {
 		return shared.NewValidation(messageInvalidData, details...)
 	}
+	if in.DisplayName != nil {
+		if err := s.moderateText(ctx, "displayName", *in.DisplayName); err != nil {
+			return err
+		}
+	}
 	if in.Bio != nil {
-		res, err := s.d.Moderation.Check(ctx, *in.Bio)
-		if err != nil {
-			return fmt.Errorf("auth: moderación de la biografía: %w", err)
+		return s.moderateText(ctx, "bio", *in.Bio)
+	}
+	return nil
+}
+
+// moderateText revisa un texto público (nombre visible o biografía) con
+// moderation.Checker, que rechaza también groserías y lenguaje discriminatorio
+// (spec 025, fase 2). Un texto rechazado es validation_failed en field; si la
+// moderación falla, el texto no pasa.
+func (s *Service) moderateText(ctx context.Context, field, text string) error {
+	res, err := s.d.Moderation.Check(ctx, text)
+	if err != nil {
+		return fmt.Errorf("auth: moderación de %s: %w", field, err)
+	}
+	if !res.Allowed {
+		reason := res.Reason
+		if reason == "" {
+			reason = "contiene contenido no permitido"
 		}
-		if !res.Allowed {
-			reason := res.Reason
-			if reason == "" {
-				reason = "contiene contenido no permitido"
-			}
-			return shared.NewValidation("El texto no cumple las reglas de contenido.", shared.Detail{Field: "bio", Issue: reason})
-		}
+		return shared.NewValidation("El texto no cumple las reglas de contenido.", shared.Detail{Field: field, Issue: reason})
 	}
 	return nil
 }

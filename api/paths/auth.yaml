@@ -241,6 +241,10 @@ me:
       - `bio` (hasta 160 caracteres y 3 líneas) se muestra en el perfil público;
         `null` o `""` la quitan. Un texto rechazado por la moderación da 400.
       - Si Cloudinary no responde, 503 y no cambia nada.
+      - Fase 2: la foto se revisa con Azure AI Content Safety (una imagen
+        sensible da 400 en `avatar.publicId` y se borra; si la revisión no
+        responde, 503). `displayName` y `bio` rechazan groserías y lenguaje
+        discriminatorio con 400.
     parameters:
       - $ref: '../openapi.yaml#/components/parameters/RequestId'
     requestBody:
