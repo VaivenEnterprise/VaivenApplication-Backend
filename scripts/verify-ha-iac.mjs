@@ -220,6 +220,14 @@ function validate(arm, params) {
     assert.equal(a.properties.criteria.allOf.length, 1);
   }
   assert.match(logAlerts.map(a => a.properties.criteria.allOf[0].query).join('\n'), /auth\.login_failed[\s\S]*auth\.refresh_reuse|auth\.refresh_reuse[\s\S]*auth\.login_failed/);
+  // Spec 027: la alerta de autenticación cuenta también los fallos de MFA y los
+  // bloqueos por límite de tasa, con umbrales que sí se alcanzan (el límite de
+  // tasa frena antes de 30 fallos).
+  const authQuery = logAlerts.map(a => a.properties.criteria.allOf[0].query).find(q => q.includes('auth.login_failed'));
+  assert.ok(authQuery, 'falta la alerta de autenticación');
+  for (const piece of ['mfa.failed', 'ratelimit.blocked', 'fallidos >= 10', 'bloqueos >= 5', 'reutilizados >= 1']) {
+    assert.ok(authQuery.includes(piece), `la alerta de autenticación debe incluir «${piece}»`);
+  }
   const actionGroup = byType(obs, 'Microsoft.Insights/actionGroups')[0];
   assert.deepEqual(Object.keys(actionGroup.properties).filter(k => /sms|voice|webhook|azureApp|itsm|logicApp/i.test(k)), [], 'solo correo (los demás canales cuestan)');
 

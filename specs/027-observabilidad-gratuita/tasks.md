@@ -5,7 +5,7 @@
 ## Fase 1 — Alerta de autenticación
 
 - [x] **T001** Eventos `ratelimit.blocked` en los límites por cuenta y por identidad, con pruebas
-- [ ] **T002** Regla de Azure y evaluador de Actions con el criterio nuevo, con pruebas
+- [x] **T002** Regla de Azure y evaluador de Actions con el criterio nuevo, con pruebas
 - [ ] **T003** PR de la fase 1
 - [ ] **T004** Aplicar la regla en Azure y prueba real en staging (CA-03)
 

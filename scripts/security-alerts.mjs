@@ -13,8 +13,11 @@ export const THRESHOLDS = {
   // 1. Reutilización de refresh: la PRIMERA confirmada ya alerta (sev. alta);
   //    3 o más en la ventana escalan a crítica (posible robo masivo).
   refreshReuseEscalate: 3,
-  // 2. Fallos de login en la ventana (por todos los clientes).
-  loginFailures: 20,
+  // 2. Fallos de autenticación (login y MFA) en la ventana, por todos los
+  //    clientes, o bloqueos de los límites de autenticación (spec 027: el
+  //    límite de tasa frena antes de llegar a 20 fallos).
+  loginFailures: 10,
+  authLimited: 5,
   // 3. Proporción de 5xx en la ventana, con un mínimo de peticiones.
   serverErrorRatio: 0.05,
   serverErrorMinRequests: 50,
@@ -41,7 +44,7 @@ export function parse(line) {
 }
 
 export function evaluate(lines, { restarts = 0 } = {}) {
-  const c = { requests: 0, s5xx: 0, loginFail: 0, reuse: 0, ratelimit: 0, signature: 0, critical: 0 };
+  const c = { requests: 0, s5xx: 0, loginFail: 0, authLimited: 0, reuse: 0, ratelimit: 0, signature: 0, critical: 0 };
   for (const raw of lines) {
     const r = parse(raw);
     if (!r) continue;
@@ -52,7 +55,8 @@ export function evaluate(lines, { restarts = 0 } = {}) {
       if (status >= 500) c.s5xx++;
       if (r.method === 'POST' && r.path === '/api/v1/auth/login' && status === 401) c.loginFail++;
     }
-    if (ev === 'auth.login_failed') c.loginFail++;
+    if (ev === 'auth.login_failed' || ev === 'mfa.failed') c.loginFail++;
+    if (ev === 'ratelimit.blocked' && String(r.category ?? '').startsWith('auth')) c.authLimited++;
     if (ev === 'auth.refresh_reuse') c.reuse++;
     if (ev === 'ratelimit.blocked') c.ratelimit++;
     if (ev === 'supply_chain.signature_failed') c.signature++;
@@ -67,7 +71,9 @@ export function decide(c, restarts = 0) {
   const alerts = [];
   const add = (id, severity, detail) => alerts.push({ id, severity, detail });
   if (c.reuse >= 1) add('A1-refresh-reuse', c.reuse >= THRESHOLDS.refreshReuseEscalate ? 'critical' : 'high', `${c.reuse} reutilizaciones confirmadas`);
-  if (c.loginFail >= THRESHOLDS.loginFailures) add('A2-login-failures', 'medium', `${c.loginFail} fallos de login`);
+  if (c.loginFail >= THRESHOLDS.loginFailures || (c.authLimited ?? 0) >= THRESHOLDS.authLimited) {
+    add('A2-login-failures', 'medium', `${c.loginFail} fallos de autenticación y ${c.authLimited ?? 0} bloqueos por límite`);
+  }
   if (c.requests >= THRESHOLDS.serverErrorMinRequests && c.s5xx / c.requests >= THRESHOLDS.serverErrorRatio) {
     add('A3-5xx', 'high', `${c.s5xx} de ${c.requests} respuestas 5xx`);
   }
@@ -85,7 +91,7 @@ export function fromScan(text) {
   if (j.error) throw new Error(`escaneo: ${j.error}`);
   const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
   return {
-    counts: { requests: num(j.requests), s5xx: num(j.s5xx), loginFail: num(j.loginFail), reuse: num(j.reuse), ratelimit: 0, signature: 0, critical: 0 },
+    counts: { requests: num(j.requests), s5xx: num(j.s5xx), loginFail: num(j.loginFail), authLimited: num(j.authLimited), reuse: num(j.reuse), ratelimit: 0, signature: 0, critical: 0 },
     restarts: num(j.restarts),
     env: String(j.env ?? ''),
   };
@@ -95,7 +101,7 @@ export function fromScan(text) {
 // sin tocar ningún entorno.
 export const SYNTHETIC = {
   A1: { reuse: 1 },
-  A2: { loginFail: 20 },
+  A2: { loginFail: 10 },
   A3: { requests: 100, s5xx: 10 },
   A4: { restarts: 2 },
   A5: { critical: 1 },
@@ -103,7 +109,7 @@ export const SYNTHETIC = {
 };
 
 export function synthetic(id) {
-  const base = { requests: 0, s5xx: 0, loginFail: 0, reuse: 0, ratelimit: 0, signature: 0, critical: 0 };
+  const base = { requests: 0, s5xx: 0, loginFail: 0, authLimited: 0, reuse: 0, ratelimit: 0, signature: 0, critical: 0 };
   const extra = SYNTHETIC[id];
   if (!extra) throw new Error(`alerta sintética desconocida: ${id}`);
   const { restarts = 0, ...rest } = extra;
