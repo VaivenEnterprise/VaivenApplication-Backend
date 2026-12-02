@@ -6,7 +6,11 @@ register:
     operationId: register
     summary: Crear una cuenta
     description: |
-      Crea la cuenta y abre la sesión (RF-01). El correo se normaliza (minúsculas,
+      Crea la cuenta (RF-01). Con la verificación de correo obligatoria (spec 026,
+      `EMAIL_VERIFICATION_REQUIRED`, activa donde hay correo) **no abre sesión**:
+      responde 201 con `user` y `verificationRequired: true`, sin `tokens`, y envía un
+      correo con el botón «Verificar mi correo». La persona entra después de dar clic.
+      Sin la obligación, abre la sesión como antes. El correo se normaliza (minúsculas,
       sin espacios) y debe ser único (RF-02). La persona debe aceptar los términos
       y declarar que es mayor de edad (POL-12). Límite: 10 peticiones por minuto
       por IP (RF-07).
@@ -27,7 +31,7 @@ register:
             isAdult: true
     responses:
       '201':
-        description: Cuenta creada; la sesión queda abierta.
+        description: Cuenta creada. Con la verificación obligatoria, sin `tokens` y con `verificationRequired`.
         headers:
           X-Request-Id:
             $ref: '../openapi.yaml#/components/headers/X-Request-Id'
@@ -35,6 +39,20 @@ register:
           application/json:
             schema:
               $ref: '../openapi.yaml#/components/schemas/AuthResult'
+            examples:
+              verificacionPendiente:
+                value:
+                  user:
+                    id: 6730f1c2a9b3e4d5f6a7b8c9
+                    email: ana@example.com
+                    displayName: Ana
+                    phone: null
+                    role: user
+                    ratingAverage: null
+                    ratingCount: 0
+                    createdAt: '2026-12-02T06:00:00Z'
+                    mfaEnabled: false
+                  verificationRequired: true
       '400':
         $ref: '../openapi.yaml#/components/responses/ValidationFailed'
       '409':
@@ -118,6 +136,8 @@ login:
                 code: unauthorized
                 message: El correo o la contraseña no son correctos.
                 requestId: 43d4c7dbb802d8b3711c8f4163ffc823
+      '403':
+        $ref: '../openapi.yaml#/components/responses/EmailNotVerified'
       '429':
         $ref: '../openapi.yaml#/components/responses/RateLimited'
       '503':
@@ -162,6 +182,8 @@ refresh:
         $ref: '../openapi.yaml#/components/responses/ValidationFailed'
       '401':
         $ref: '../openapi.yaml#/components/responses/Unauthorized'
+      '403':
+        $ref: '../openapi.yaml#/components/responses/EmailNotVerified'
       '429':
         $ref: '../openapi.yaml#/components/responses/RateLimited'
       '500':
@@ -377,6 +399,93 @@ requestEmailVerification:
       '503':
         $ref: '../openapi.yaml#/components/responses/ServiceUnavailable'
 
+emailVerificationLink:
+  get:
+    tags: [auth]
+    operationId: verifyEmailLink
+    summary: Enlace «Verificar mi correo» (spec 026)
+    description: |
+      Es el enlace del botón del correo de verificación; lo abre el navegador, no la
+      app. Verifica el correo y responde una página HTML con el botón «Abrir VAIVÉN»,
+      que lleva a la app al inicio de sesión (`vaiven://login?verified=1`, configurable
+      con `EMAIL_VERIFIED_APP_URL`) y al que además redirige solo. Si el enlace venció,
+      ya se usó o fue alterado, la página dice «Este enlace ya no sirve» (también 200;
+      no revela por qué). Vence a los 15 minutos y cada correo nuevo invalida el anterior.
+    security: []
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/RequestId'
+      - name: t
+        in: query
+        required: true
+        description: Token firmado del enlace (opaco).
+        schema:
+          type: string
+          maxLength: 256
+    responses:
+      '200':
+        description: Página HTML con el resultado.
+        headers:
+          X-Request-Id:
+            $ref: '../openapi.yaml#/components/headers/X-Request-Id'
+          Cache-Control:
+            schema:
+              type: string
+              const: no-store
+        content:
+          text/html:
+            schema:
+              type: string
+      '429':
+        $ref: '../openapi.yaml#/components/responses/RateLimited'
+      '503':
+        $ref: '../openapi.yaml#/components/responses/ServiceUnavailable'
+
+resendEmailVerification:
+  post:
+    tags: [auth]
+    operationId: resendEmailVerification
+    summary: Reenviar el correo de verificación sin sesión (spec 026)
+    description: |
+      Para el botón «Reenviar correo» de la pantalla «Revisa tu correo». Si existe una
+      cuenta sin verificar con ese correo, se le envía otro enlace. Responde 202 siempre,
+      exista o no la cuenta (no revela nada). Un correo nuevo cada minuto como máximo.
+    security: []
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/RequestId'
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [email]
+            properties:
+              email:
+                type: string
+                format: email
+                maxLength: 254
+          example:
+            email: ana@example.com
+    responses:
+      '202':
+        description: Solicitud recibida.
+        headers:
+          X-Request-Id:
+            $ref: '../openapi.yaml#/components/headers/X-Request-Id'
+          Cache-Control:
+            schema:
+              type: string
+              const: no-store
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ValidationFailed'
+      '429':
+        $ref: '../openapi.yaml#/components/responses/RateLimited'
+      '500':
+        $ref: '../openapi.yaml#/components/responses/InternalError'
+      '503':
+        $ref: '../openapi.yaml#/components/responses/ServiceUnavailable'
+
 confirmEmailVerification:
   post:
     tags: [auth]
@@ -537,6 +646,8 @@ loginMfa:
                 code: unauthorized
                 message: El código no es correcto.
                 requestId: 43d4c7dbb802d8b3711c8f4163ffc823
+      '403':
+        $ref: '../openapi.yaml#/components/responses/EmailNotVerified'
       '429':
         $ref: '../openapi.yaml#/components/responses/RateLimited'
       '503':
