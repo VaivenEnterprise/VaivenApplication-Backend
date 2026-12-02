@@ -59,7 +59,7 @@
   - Archivos: `internal/auth/usecase/{register.go, profile.go}` y pruebas
   - Aceptación: un nombre con una grosería da 400 en `displayName`
 
-- [ ] **T012** Adaptador de Azure AI Content Safety
+- [x] **T012** Adaptador de Azure AI Content Safety
   - Archivos: `internal/images/adapter/contentsafety/*`, `internal/images/adapter/cloudinary/urlbuilder.go` y pruebas
   - Aceptación: plan F2-A; sin SDK; pruebas con `httptest`; la llave nunca aparece en errores
 
