@@ -26,6 +26,7 @@ import (
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/usecase"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/images"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/images/adapter/cloudinary"
+	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/moderation"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/platform/redis"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/platform/security"
 )
@@ -47,6 +48,18 @@ type avatarCloud struct {
 	resources map[string]bool // "type:publicId"
 	down      bool
 	lookups   int
+	deleted   []string
+}
+
+// remove simula el borrado de la API de administración (spec 025, fase 2).
+func (c *avatarCloud) remove(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("public_ids[]")
+	c.mu.Lock()
+	c.deleted = append(c.deleted, r.PathValue("type")+":"+id)
+	delete(c.resources, r.PathValue("type")+":"+id)
+	c.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"deleted": map[string]string{id: "deleted"}})
 }
 
 func (c *avatarCloud) put(typ, publicID string) {
@@ -100,7 +113,7 @@ type profileIT struct {
 	gone  *destroyed
 }
 
-func newProfileIT(t *testing.T) *profileIT {
+func newProfileIT(t *testing.T, opts ...func(*images.Config)) *profileIT {
 	t.Helper()
 	ctx := context.Background()
 	db := flowClient.Database(fmt.Sprintf("profile_it_%d", time.Now().UnixNano()))
@@ -119,12 +132,17 @@ func newProfileIT(t *testing.T) *profileIT {
 	cloud := &avatarCloud{resources: map[string]bool{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1_1/{cloud}/resources/image/{type}/{id...}", cloud.serve)
+	mux.HandleFunc("DELETE /v1_1/{cloud}/resources/image/{type}", cloud.remove)
 	cts := httptest.NewServer(mux)
 	t.Cleanup(cts.Close)
-	imgs, err := images.New(images.Config{
+	icfg := images.Config{
 		CloudName: pfCloud, APIKey: pfKey, APISecret: pfSecret, BaseFolder: pfBase,
 		AdminOptions: []cloudinary.AdminOption{cloudinary.WithAdminBaseURL(cts.URL)},
-	})
+	}
+	for _, o := range opts {
+		o(&icfg)
+	}
+	imgs, err := images.New(icfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +159,7 @@ func newProfileIT(t *testing.T) *profileIT {
 		Users: users, Refresh: refresh, Hasher: hasher, Access: jwt,
 		NewRefresh: security.NewRefreshToken, HashRefresh: security.HashToken, RefreshTTL: 720 * time.Hour,
 		Tx: adaptermongo.NewTxRunner(db), Jobs: jobs, Pending: users, Images: gone,
-		Avatars: imgs,
+		Avatars: imgs, Moderation: moderation.NewFilter(), // como cmd/api
 	})
 	if err != nil {
 		t.Fatal(err)

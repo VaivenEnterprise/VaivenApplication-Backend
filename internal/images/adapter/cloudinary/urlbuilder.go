@@ -25,6 +25,9 @@ const downloadTTL = 10 * time.Minute
 const (
 	transformFull  = "c_limit,w_1200"
 	transformThumb = "c_fill,w_300,h_300"
+	// transformModeration es la copia que se envía a Content Safety (spec
+	// 025, fase 2): JPEG de hasta 1024 × 1024, muy por debajo de 4 MB.
+	transformModeration = "c_limit,w_1024,h_1024,f_jpg,q_80"
 )
 
 // URLBuilder arma las URLs para mostrar imágenes (RF-07): públicas con
@@ -69,6 +72,19 @@ func (b *URLBuilder) URLs(img domain.Image) (domain.URLs, error) {
 	default:
 		return domain.URLs{}, fmt.Errorf("cloudinary: urls: entrega %q: %w", img.Delivery, errUnknownDelivery)
 	}
+}
+
+// ModerationURL es la copia reducida de una imagen pública para revisarla
+// con Content Safety (spec 025, fase 2). Las privadas no se revisan.
+func (b *URLBuilder) ModerationURL(img domain.Image) (string, error) {
+	if img.PublicID == "" {
+		return "", fmt.Errorf("cloudinary: moderación: %w", errMissingImageData)
+	}
+	if img.Delivery != domain.DeliveryPublic {
+		return "", fmt.Errorf("cloudinary: moderación: entrega %q: %w", img.Delivery, errUnknownDelivery)
+	}
+	return "https://res.cloudinary.com/" + url.PathEscape(b.cloudName) + "/image/upload/" +
+		transformModeration + "/" + escapePublicID(img.PublicID) + ".jpg", nil
 }
 
 // publicURL arma https://res.cloudinary.com/<cloud>/image/upload/<t>/<publicId>.<format>.

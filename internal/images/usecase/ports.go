@@ -37,6 +37,24 @@ type Resources interface {
 	Lookup(ctx context.Context, cloudinaryType, publicID string) (ResourceInfo, error)
 }
 
+// ContentScanner revisa una imagen pública con Azure AI Content Safety (spec
+// 025, fase 2). Un error significa «no se pudo revisar»: quien llama falla
+// cerrado.
+type ContentScanner interface {
+	Scan(ctx context.Context, img domain.Image) (ScanVerdict, error)
+}
+
+// ScanVerdict es el resultado de la revisión.
+type ScanVerdict struct {
+	Flagged  bool
+	Category string // en inglés, solo para registro interno
+}
+
+// Remover borra en Cloudinary una imagen rechazada (mejor esfuerzo).
+type Remover interface {
+	Delete(ctx context.Context, cloudinaryType, publicID string) error
+}
+
 // URLBuilder calcula las URL de una imagen (RF-07).
 type URLBuilder interface {
 	URLs(img domain.Image) (domain.URLs, error)
@@ -51,4 +69,8 @@ type Deps struct {
 	MaxBytes   int64  // 0 = domain.DefaultMaxBytes
 	Now        func() time.Time
 	NewID      func() (string, error) // nil = 16 bytes aleatorios en hex
+	// Scanner revisa fotos de objetos y de perfil (spec 025, fase 2); nil =
+	// revisión apagada. Remover borra las rechazadas; nil = no se borran.
+	Scanner ContentScanner
+	Remover Remover
 }

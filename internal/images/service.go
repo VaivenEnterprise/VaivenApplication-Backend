@@ -10,6 +10,8 @@ import (
 	"fmt"
 
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/images/adapter/cloudinary"
+	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/images/adapter/contentsafety"
+	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/images/domain"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/images/port"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/images/usecase"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/platform/clock"
@@ -28,12 +30,25 @@ type Config struct {
 	Clock      clock.Clock // nil = reloj del sistema
 	// AdminOptions permite apuntar el cliente a un servidor de pruebas.
 	AdminOptions []cloudinary.AdminOption
+	// ContentSafety activa la revisión de imágenes sensibles (spec 025, fase
+	// 2). nil = apagada.
+	ContentSafety *ContentSafetyConfig
 }
 
-// String oculta el API secret al imprimir la configuración (Art. VI.5).
+// ContentSafetyConfig configura Azure AI Content Safety.
+type ContentSafetyConfig struct {
+	Endpoint    string
+	Key         string
+	MinSeverity int // 2, 4 o 6
+	// Options permite apuntar el cliente a un servidor de pruebas.
+	Options []contentsafety.Option
+}
+
+// String oculta el API secret y la llave de Content Safety al imprimir la
+// configuración (Art. VI.5).
 func (c Config) String() string {
-	return fmt.Sprintf("{CloudName:%s APIKey:%s APISecret:[REDACTED] BaseFolder:%s MaxBytes:%d}",
-		c.CloudName, c.APIKey, c.BaseFolder, c.MaxBytes)
+	return fmt.Sprintf("{CloudName:%s APIKey:%s APISecret:[REDACTED] BaseFolder:%s MaxBytes:%d ContentSafety:%t}",
+		c.CloudName, c.APIKey, c.BaseFolder, c.MaxBytes, c.ContentSafety != nil)
 }
 
 // GoString cubre %#v.
@@ -56,19 +71,55 @@ func New(cfg Config) (Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return usecase.NewService(usecase.Deps{
+	deps := usecase.Deps{
 		Signer:     signer,
 		Resources:  resources{admin: admin},
 		URLs:       urls,
 		BaseFolder: cfg.BaseFolder,
 		MaxBytes:   cfg.MaxBytes,
 		Now:        cfg.Clock.Now,
-	})
+	}
+	if cs := cfg.ContentSafety; cs != nil {
+		client, err := contentsafety.New(cs.Endpoint, cs.Key, cfg.CloudName, cs.MinSeverity, cs.Options...)
+		if err != nil {
+			return nil, err
+		}
+		deps.Scanner = scanner{urls: urls, client: client}
+		deps.Remover = resources{admin: admin}
+	}
+	return usecase.NewService(deps)
+}
+
+// scanner une la copia reducida de Cloudinary con Content Safety (spec 025,
+// fase 2).
+type scanner struct {
+	urls   *cloudinary.URLBuilder
+	client *contentsafety.Client
+}
+
+func (s scanner) Scan(ctx context.Context, img domain.Image) (usecase.ScanVerdict, error) {
+	u, err := s.urls.ModerationURL(img)
+	if err != nil {
+		return usecase.ScanVerdict{}, err
+	}
+	v, err := s.client.Scan(ctx, u)
+	if err != nil {
+		return usecase.ScanVerdict{}, err
+	}
+	return usecase.ScanVerdict{Flagged: v.Flagged, Category: v.Category}, nil
 }
 
 // resources adapta el cliente de administración al puerto usecase.Resources.
 type resources struct {
 	admin *cloudinary.AdminClient
+}
+
+// Delete borra una imagen rechazada (spec 025, fase 2).
+func (r resources) Delete(ctx context.Context, cloudinaryType, publicID string) error {
+	if err := r.admin.DeleteResource(ctx, cloudinaryType, publicID); err != nil {
+		return fmt.Errorf("images: %w", err)
+	}
+	return nil
 }
 
 func (r resources) Lookup(ctx context.Context, cloudinaryType, publicID string) (usecase.ResourceInfo, error) {

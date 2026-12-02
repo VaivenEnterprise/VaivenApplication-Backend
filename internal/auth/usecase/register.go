@@ -39,6 +39,11 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (AuthResult, e
 	if len(details) > 0 {
 		return AuthResult{}, shared.NewValidation(messageInvalidData, details...)
 	}
+	// El nombre es público: no admite groserías ni lenguaje discriminatorio
+	// (spec 025, fase 2, RF-29).
+	if err := s.moderateText(ctx, "displayName", name); err != nil {
+		return AuthResult{}, err
+	}
 
 	hash, err := s.d.Hasher.Hash(ctx, in.Password)
 	if err != nil {
