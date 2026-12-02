@@ -55,7 +55,7 @@
   - Archivos: `internal/moderation/{blocklist.go, filter.go}` y pruebas
   - Aceptación: CA-24 y CA-25; las pruebas existentes del filtro siguen en verde
 
-- [ ] **T011** `displayName` moderado en registro y `PATCH /me`
+- [x] **T011** `displayName` moderado en registro y `PATCH /me`
   - Archivos: `internal/auth/usecase/{register.go, profile.go}` y pruebas
   - Aceptación: un nombre con una grosería da 400 en `displayName`
 

@@ -207,7 +207,7 @@ func TestUpdateProfileBio(t *testing.T) { // CA-06, RF-05
 	if err != nil || u.Bio == nil || *u.Bio != "Presto taladros\nen Coyoacán" {
 		t.Fatalf("bio = %v, %v", u.Bio, err)
 	}
-	if len(pe.mod.got) != 1 || pe.mod.got[0] != "Presto taladros\nen Coyoacán" {
+	if n := len(pe.mod.got); n == 0 || pe.mod.got[n-1] != "Presto taladros\nen Coyoacán" {
 		t.Errorf("la moderación revisa la bio normalizada: %q", pe.mod.got)
 	}
 	if f := validationField(t, func() error {
@@ -300,5 +300,38 @@ func TestDeleteAccountErasesAvatar(t *testing.T) { // CA-08, RF-08
 	// Editar después de la baja: la sesión ya no vale.
 	if _, err := pe.svc.UpdateProfile(ctx, pe.id, ProfileChanges{Bio: ptr("x")}); !domain.Is(err, domain.ErrInvalidSession) {
 		t.Errorf("tras la baja = %v", err)
+	}
+}
+
+func TestDisplayNameIsModerated(t *testing.T) { // spec 025, fase 2, RF-29
+	ctx := context.Background()
+	pe := newProfileEnv(t)
+	pe.mod.res = moderation.Result{Allowed: false, Reason: "Contiene contenido no permitido: lenguaje ofensivo."}
+	_, err := pe.svc.UpdateProfile(ctx, pe.id, ProfileChanges{DisplayName: ptr("Algo ofensivo")})
+	if f := validationField(t, err); f != "displayName" {
+		t.Errorf("PATCH /me: campo %q", f)
+	}
+	in := validRegister()
+	in.Email = "otra@example.com"
+	_, err = pe.svc.Register(ctx, in)
+	if f := validationField(t, err); f != "displayName" {
+		t.Errorf("registro: campo %q", f)
+	}
+	if _, err := pe.users.ByEmail(ctx, "otra@example.com"); err == nil {
+		t.Error("no debe crearse la cuenta")
+	}
+	pe.mod.res, pe.mod.err = moderation.Result{Allowed: true}, errors.New("moderación caída")
+	if _, err := pe.svc.Register(ctx, in); err == nil {
+		t.Error("una moderación caída no debe dejar pasar el nombre")
+	}
+	// Con el filtro real (spec 011 + fase 2).
+	real := newEnv(t, func(d *Deps) { d.Moderation = moderation.NewFilter() })
+	in.DisplayName = "p3nd3j0"
+	if _, err := real.svc.Register(ctx, in); validationField(t, err) != "displayName" {
+		t.Errorf("nombre ofuscado = %v", err)
+	}
+	in.DisplayName = "Ana López"
+	if _, err := real.svc.Register(ctx, in); err != nil {
+		t.Errorf("nombre normal = %v", err)
 	}
 }
