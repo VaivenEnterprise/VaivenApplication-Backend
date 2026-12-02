@@ -41,6 +41,6 @@
   - Aceptación: con MongoDB (testcontainers) y Cloudinary falso: poner, reemplazar (job), quitar, IDOR (foto ajena y de `item_photo`) → 400 sin cambios, 401, baja deja job y documento sin `avatar`/`bio`/`phone`, dos PATCH concurrentes no dejan huérfana sin job
   - Refs: RNF-02, RNF-03 · CA-03, CA-04, CA-07, CA-08
 
-- [ ] **T008** Cierre: `memoria.md`, verificación y PR
+- [x] **T008** Cierre: `memoria.md`, verificación y PR
   - Archivos: `memoria.md`, `specs/025-perfil/tasks.md`
   - Aceptación: `go vet`, `golangci-lint`, `go test -race ./...` e integración en verde; PR a `develop` con Resumen, Validación y Seguridad; staging se despliega solo al fusionar (Art. XIII.5)
