@@ -26,7 +26,7 @@
   - Aceptación: `$set`/`$unset` de `avatar` y `bio` sin `null`; `Deactivate` quita `avatar` y `bio`; `$jsonSchema` acepta los nuevos y rechaza `null`; teléfono sigue cifrado (pruebas de la 024 en verde)
   - Refs: RF-04, RF-08, RF-09, RNF-01 · CA-05, CA-08, CA-09
 
-- [ ] **T005** Caso de uso `UpdateProfile` y baja
+- [x] **T005** Caso de uso `UpdateProfile` y baja
   - Archivos: `internal/auth/usecase/{profile.go, ports.go, service.go, deactivate.go}` y pruebas con fakes
   - Aceptación: flujo de plan §3.3; job `image` solo al reemplazar o quitar (no si es la misma foto); Resolve o Cloudinary fallan → nada cambia; bio moderada; baja encola la foto de perfil
   - Refs: RF-02 a RF-06, RF-08 · CA-02 a CA-06, CA-08

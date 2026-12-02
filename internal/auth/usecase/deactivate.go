@@ -135,6 +135,11 @@ func (s *Service) eraseInTx(tx context.Context, account domain.User, now time.Ti
 			jobs = append(jobs, Job{UserID: userID, Kind: domain.JobNotice, Notice: &n, NextAttemptAt: now})
 		}
 	}
+	// La foto de perfil se borra de Cloudinary con la cuenta (spec 025, RF-08);
+	// Users.Deactivate quita avatar y bio del documento.
+	if current.Avatar != nil && current.Avatar.PublicID != "" {
+		jobs = append(jobs, Job{UserID: userID, Kind: domain.JobImage, Image: avatarRef(current.Avatar.PublicID), NextAttemptAt: now})
+	}
 	if err := s.d.Refresh.DeleteAllForUser(tx, userID); err != nil {
 		return fmt.Errorf("borrar sesiones: %w", err)
 	}
