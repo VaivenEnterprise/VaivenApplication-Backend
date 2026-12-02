@@ -46,6 +46,11 @@ func (s *Service) Refresh(ctx context.Context, token string) (Tokens, error) {
 	if rt.CredentialGeneration != u.CredentialGeneration {
 		return Tokens{}, domain.ErrInvalidSession
 	}
+	// Spec 026, RF-04: una sesión anterior de una cuenta sin verificar ya no se
+	// renueva; la persona pasa por el login, que le manda el correo.
+	if err := s.requireVerified(ctx, u, false); err != nil {
+		return Tokens{}, err
+	}
 	return s.issueSession(ctx, u, rt.FamilyID, rt.MFA)
 }
 

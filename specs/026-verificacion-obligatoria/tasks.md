@@ -6,6 +6,6 @@
 - [x] **T002** Configuración `EMAIL_VERIFICATION_REQUIRED`, `EMAIL_LINK_BASE_URL`, `EMAIL_VERIFIED_APP_URL` y compose
 - [x] **T003** Dominio: `EmailVerified`, `MaskEmail`, error 403
 - [x] **T004** Correo: token de enlace, `VerifyLink`, `ResendVerification`, recuperación que verifica, mensaje con botón
-- [ ] **T005** Cuenta: registro sin tokens, login, login MFA y refresh bloqueados
+- [x] **T005** Cuenta: registro sin tokens, login, login MFA y refresh bloqueados
 - [ ] **T006** HTTP: registro, página del enlace, reenvío y composición en `cmd/api`
 - [ ] **T007** Integración, verificación (`vet`, `golangci-lint`, `-race`) y PR

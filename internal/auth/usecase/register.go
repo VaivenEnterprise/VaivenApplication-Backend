@@ -68,6 +68,14 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (AuthResult, e
 		return AuthResult{}, fmt.Errorf("auth: registro: %w", err)
 	}
 
+	if s.d.VerificationRequired {
+		// Spec 026, RF-02: sin sesión hasta verificar; se manda el correo con el
+		// enlace. Si no se pudo encolar, la persona lo recibe al intentar entrar.
+		if err := s.d.Verifier.RequestVerification(ctx, u.ID); err != nil {
+			s.event(ctx, "auth.verification_queue_failed", "error", "low", "user:"+u.ID)
+		}
+		return AuthResult{User: u, VerificationRequired: true}, nil
+	}
 	tokens, err := s.issueSession(ctx, u, "", false)
 	if err != nil {
 		return AuthResult{}, err
