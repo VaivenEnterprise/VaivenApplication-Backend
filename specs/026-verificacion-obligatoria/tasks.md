@@ -8,4 +8,4 @@
 - [x] **T004** Correo: token de enlace, `VerifyLink`, `ResendVerification`, recuperación que verifica, mensaje con botón
 - [x] **T005** Cuenta: registro sin tokens, login, login MFA y refresh bloqueados
 - [x] **T006** HTTP: registro, página del enlace, reenvío y composición en `cmd/api`
-- [ ] **T007** Integración, verificación (`vet`, `golangci-lint`, `-race`) y PR
+- [x] **T007** Integración, verificación (`vet`, `golangci-lint`, `-race`) y PR
