@@ -16,7 +16,7 @@
   - Aceptación: firma con `avatar` → carpeta `…/avatar/<userId>/`, `type: upload`; `OwnedBy` rechaza otra persona y otro propósito; el resto de propósitos sin cambio
   - Refs: RF-01 · CA-01, CA-03
 
-- [ ] **T003** Dominio de la cuenta: `Avatar`, `Bio`, `ValidateBio`, `Public()`
+- [x] **T003** Dominio de la cuenta: `Avatar`, `Bio`, `ValidateBio`, `Public()`
   - Archivos: `internal/auth/domain/user.go`, `user_test.go`
   - Aceptación: reglas de RF-05 y C-2; cuenta dada de baja sin foto ni bio en `Public()`; cobertura ≥ 80 %
   - Refs: RF-05, RF-07
