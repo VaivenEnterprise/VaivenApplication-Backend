@@ -82,6 +82,9 @@ var routeClasses = map[string]string{
 
 	"POST /api/v1/auth/email-verification/request": classAuth,
 	"POST /api/v1/auth/email-verification/confirm": classAuth,
+	// Spec 026: el enlace del correo y el reenvío no tienen sesión (la persona aún no puede entrar).
+	"GET /api/v1/auth/email-verification/link":    classPublic,
+	"POST /api/v1/auth/email-verification/resend": classPublic,
 	"GET /api/v1/me":                                 classAuth,
 	"PATCH /api/v1/me":                               classAuth,
 	"DELETE /api/v1/me":                              classAuth,

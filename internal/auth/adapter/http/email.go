@@ -22,6 +22,9 @@ type EmailService interface {
 	RequestPasswordReset(ctx context.Context, email string) error
 	ConfirmPasswordReset(ctx context.Context, email, code, password string) error
 	RateKey(purpose domain.EmailPurpose, target string) string
+	// Verificación obligatoria con enlace (spec 026).
+	VerifyLink(ctx context.Context, token string) error
+	ResendVerification(ctx context.Context, email string) error
 }
 
 const (
@@ -36,11 +39,16 @@ type emailHandlers struct {
 	identity     accountLimiter
 	requestLimit func(http.Handler) http.Handler
 	confirmLimit func(http.Handler) http.Handler
+	appURL       string // destino de la página del enlace (spec 026)
 }
 
 func newEmailHandlers(d ModuleDeps, dec decoder) emailHandlers {
+	appURL := d.VerifiedAppURL
+	if appURL == "" {
+		appURL = defaultVerifiedAppURL
+	}
 	return emailHandlers{
-		svc: d.Email, dec: dec,
+		svc: d.Email, dec: dec, appURL: appURL,
 		identity: accountLimiter{primary: d.Limiter, fallback: d.LimiterFallback},
 		requestLimit: middleware.RateLimit(d.Limiter, d.LimiterFallback, middleware.RateLimitConfig{
 			Limit: d.LimitPerMinute, Window: time.Minute, KeyPrefix: "auth-email-request-ip:",
@@ -56,6 +64,8 @@ func (h emailHandlers) register(r chi.Router, authenticate func(http.Handler) ht
 		r.Use(emailNoStore)
 		r.With(authenticate, h.available, h.requestLimit).Post("/auth/email-verification/request", h.requestVerification)
 		r.With(authenticate, h.available, h.confirmLimit).Post("/auth/email-verification/confirm", h.confirmVerification)
+		r.With(h.available, h.confirmLimit).Get("/auth/email-verification/link", h.verifyLink)
+		r.With(h.available, h.requestLimit).Post("/auth/email-verification/resend", h.resendVerification)
 		r.With(h.available, h.requestLimit).Post("/auth/password-reset/request", h.requestPasswordReset)
 		r.With(h.available, h.confirmLimit).Post("/auth/password-reset/confirm", h.confirmPasswordReset)
 	})

@@ -78,7 +78,19 @@ func (h handlers) register(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
+	if res.VerificationRequired {
+		// Spec 026, RF-02: sin sesión hasta verificar el correo.
+		respond.JSON(w, http.StatusCreated, pendingVerificationResponse{User: toUserResponse(res.User, h.svc.AvatarURLs), VerificationRequired: true})
+		return
+	}
 	respond.JSON(w, http.StatusCreated, authResponse{User: toUserResponse(res.User, h.svc.AvatarURLs), Tokens: toTokensResponse(res.Tokens)})
+}
+
+// pendingVerificationResponse es el 201 del registro con la verificación
+// obligatoria: sin tokens (spec 026, RF-02).
+type pendingVerificationResponse struct {
+	User                 userResponse `json:"user"`
+	VerificationRequired bool         `json:"verificationRequired"`
 }
 
 func (h handlers) login(w http.ResponseWriter, r *http.Request) {

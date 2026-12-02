@@ -18,6 +18,20 @@ import (
 type fakeAccountEmail struct {
 	requested string
 	confirmed string
+	// Spec 026.
+	linkToken string
+	linkErr   error
+	resent    string
+}
+
+func (f *fakeAccountEmail) VerifyLink(_ context.Context, token string) error {
+	f.linkToken = token
+	return f.linkErr
+}
+
+func (f *fakeAccountEmail) ResendVerification(_ context.Context, email string) error {
+	f.resent = email
+	return nil
 }
 
 func (f *fakeAccountEmail) RequestVerification(_ context.Context, id string) error {

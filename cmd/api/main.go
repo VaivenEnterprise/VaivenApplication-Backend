@@ -655,6 +655,21 @@ func newAuthModule(cfg config.Config, log *slog.Logger, users *authmongo.UserRep
 		}
 		mfaStore, mfaCipher = users, c
 	}
+	// Correo transaccional (spec 023) antes que la cuenta: con la verificación
+	// obligatoria (spec 026) el servicio de la cuenta lo usa para mandar el
+	// enlace al registrarse y al intentar entrar sin verificar.
+	var emailSvc *authusecase.EmailService
+	var verifier authusecase.Verifier
+	if cfg.SMTP.Enabled {
+		emailSvc, err = newAuthEmailService(cfg.SMTP, authusecase.EmailDeps{
+			Challenges: emailRepo, Accounts: users, Refresh: refresh, Hasher: hasher, Tx: deletion.Tx,
+			LinkBaseURL: cfg.SMTP.LinkBaseURL,
+		})
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		verifier = emailSvc
+	}
 	svc, err := authusecase.NewService(authusecase.Deps{
 		Users:                 users,
 		Refresh:               refresh,
@@ -682,6 +697,8 @@ func newAuthModule(cfg config.Config, log *slog.Logger, users *authmongo.UserRep
 		MFAAttemptsPerAccount: cfg.Auth.MFAAttemptsPerAccount,
 		Avatars:               profile.Avatars,
 		Moderation:            profile.Moderation,
+		VerificationRequired:  cfg.SMTP.VerificationRequired,
+		Verifier:              verifier,
 	})
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("no se pudo crear el servicio de auth: %w", err)
@@ -696,15 +713,9 @@ func newAuthModule(cfg config.Config, log *slog.Logger, users *authmongo.UserRep
 		AccountLoginLimit:    cfg.Auth.LoginAttemptsPerAccount,
 		Revocations:          revocations,
 		CredentialGeneration: users.CurrentCredentialGeneration,
+		VerifiedAppURL:       cfg.SMTP.VerifiedAppURL,
 	}
-	var emailSvc *authusecase.EmailService
-	if cfg.SMTP.Enabled {
-		emailSvc, err = newAuthEmailService(cfg.SMTP, authusecase.EmailDeps{
-			Challenges: emailRepo, Accounts: users, Refresh: refresh, Hasher: hasher, Tx: deletion.Tx,
-		})
-		if err != nil {
-			return nil, nil, nil, err
-		}
+	if emailSvc != nil {
 		httpDeps.Email = emailSvc
 	}
 	mod, err := authhttp.NewModule(httpDeps)
