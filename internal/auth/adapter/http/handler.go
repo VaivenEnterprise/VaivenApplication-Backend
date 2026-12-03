@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/adapter/http/middleware"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/adapter/http/respond"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/auth/domain"
@@ -100,6 +101,9 @@ func (h handlers) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !h.account.allow(r.Context(), req.Email) {
+		// Spec 027, RF-01: el bloqueo por cuenta también es una señal de la
+		// alerta de autenticación (sin correo: solo la IP truncada).
+		middleware.LogSecurityEvent(r.Context(), h.log, "ratelimit.blocked", "blocked", "medium", "auth-account", middleware.ClientSubject(r))
 		w.Header().Set("Retry-After", strconv.Itoa(int(AccountLoginWindow/time.Second)))
 		respond.Failure(w, r, http.StatusTooManyRequests, "rate_limited",
 			"Hiciste demasiados intentos de inicio de sesión con esta cuenta. Espera unos minutos e intenta de nuevo.")

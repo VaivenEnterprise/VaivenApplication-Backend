@@ -63,9 +63,10 @@ test('A1: la primera reutilización de refresh alerta; tres escalan a crítica',
 });
 
 test('A2: fallos de login por encima del umbral (registros de petición o eventos)', () => {
-  const fails = Array.from({ length: 20 }, () => req('POST', '/api/v1/auth/login', 401));
+  // Umbral de 10 desde la spec 027 (antes 20: el límite de tasa frenaba antes).
+  const fails = Array.from({ length: 10 }, () => req('POST', '/api/v1/auth/login', 401));
   assert.ok(alertEvaluate(fails).alerts.some((a) => a.id === 'A2-login-failures'));
-  assert.ok(!alertEvaluate(fails.slice(0, 19)).alerts.length);
+  assert.ok(!alertEvaluate(fails.slice(0, 9)).alerts.length);
 });
 
 test('A3: proporción de 5xx', () => {
@@ -223,4 +224,48 @@ test('C-10: rechaza destinatarios y entradas inválidas', () => {
   assert.equal(notify({ ALERT_ASSIGNEES: 'alguien@correo.com' }).code, 2);
   assert.equal(notify({ ALERT_ASSIGNEES: 'JosephYanez27', ALERT_SUMMARY: 'rm -rf / [high]' }).code, 2);
   assert.equal(notify({ ALERT_ASSIGNEES: 'JosephYanez27', ALERT_ENV: 'prod; x' }).code, 2);
+});
+
+// Spec 027, RF-02: la alerta de autenticación (A2) sí se alcanza con los
+// límites de tasa actuales.
+test('A2 (spec 027): 10 fallos de login o MFA alertan; 9 no', () => {
+  const ev = (event, extra = '') => `{"msg":"security_event","event":"${event}","category":"auth"${extra}}`;
+  const nine = [...Array.from({ length: 5 }, () => ev('auth.login_failed')), ...Array.from({ length: 4 }, () => ev('mfa.failed'))];
+  assert.ok(!alertEvaluate(nine).alerts.some((a) => a.id === 'A2-login-failures'));
+  assert.ok(alertEvaluate([...nine, ev('mfa.failed')]).alerts.some((a) => a.id === 'A2-login-failures'));
+});
+
+test('A2 (spec 027): 5 bloqueos de límites de autenticación alertan; los de otras categorías no', () => {
+  const blocked = (category) => `{"msg":"security_event","event":"ratelimit.blocked","category":"${category}"}`;
+  const four = ['auth', 'auth-mfa', 'auth-account', 'auth-email-identity'].map(blocked);
+  assert.ok(!alertEvaluate(four).alerts.some((a) => a.id === 'A2-login-failures'));
+  assert.ok(alertEvaluate([...four, blocked('auth-email-request-ip')]).alerts.some((a) => a.id === 'A2-login-failures'));
+  const otros = Array.from({ length: 20 }, () => blocked('global'));
+  assert.ok(!alertEvaluate(otros).alerts.some((a) => a.id === 'A2-login-failures'));
+  // También en formato de texto de slog.
+  const texto = Array.from({ length: 5 }, () => 'time=t level=WARN msg=security_event event=ratelimit.blocked category=auth-account');
+  assert.ok(alertEvaluate(texto).alerts.some((a) => a.id === 'A2-login-failures'));
+});
+
+test('A2 (spec 027): el escaneo de la VM trae los bloqueos de autenticación', () => {
+  const r = fromScan('ALERT_COUNTS {"env":"staging","requests":10,"s5xx":0,"loginFail":0,"authLimited":5,"reuse":0,"restarts":0}');
+  assert.equal(r.counts.authLimited, 5);
+  const viejo = fromScan('ALERT_COUNTS {"env":"staging","requests":10,"s5xx":0,"loginFail":0,"reuse":0,"restarts":0}');
+  assert.equal(viejo.counts.authLimited, 0);
+});
+
+test('A2 (spec 027): alert-scan.sh cuenta MFA y bloqueos de autenticación', () => {
+  const result = spawnSync('bash', ['-c', [
+    'docker() {',
+    '  case "$1" in',
+    '    inspect) [[ "$2" != -f ]] || echo 0 ;;',
+    `    logs) printf '%s\n' '{"msg":"security_event","event":"mfa.failed"}' '{"msg":"security_event","event":"auth.login_failed"}' '{"msg":"security_event","event":"ratelimit.blocked","category":"auth-account"}' '{"msg":"security_event","event":"ratelimit.blocked","category":"global"}' ;;`,
+    '  esac',
+    '}',
+    'source scripts/alert-scan.sh staging',
+  ].join('\n')], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  const r = fromScan(result.stdout);
+  assert.equal(r.counts.loginFail, 2);
+  assert.equal(r.counts.authLimited, 1);
 });

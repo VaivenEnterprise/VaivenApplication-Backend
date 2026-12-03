@@ -332,8 +332,8 @@ resource authBurst 'Microsoft.Insights/scheduledQueryRules@2022-06-15' = {
   location: location
   tags: tags
   properties: {
-    displayName: 'VAIVEN: ráfaga de auth.login_failed o auth.refresh_reuse'
-    description: 'Treinta o más auth.login_failed, o cualquier auth.refresh_reuse, en 15 minutos.'
+    displayName: 'VAIVEN: ráfaga de fallos o bloqueos de autenticación, o auth.refresh_reuse'
+    description: 'En 15 minutos: 10 o más auth.login_failed + mfa.failed, 5 o más ratelimit.blocked de autenticación, o cualquier auth.refresh_reuse (spec 027: el límite de tasa frena antes de 30 fallos).'
     severity: 2
     enabled: true
     scopes: [
@@ -344,7 +344,7 @@ resource authBurst 'Microsoft.Insights/scheduledQueryRules@2022-06-15' = {
     criteria: {
       allOf: [
         {
-          query: 'Syslog | where ProcessName startswith "${apiProcessFilter}" | where SyslogMessage has "\\"msg\\":\\"security_event\\"" | summarize fallidos = countif(SyslogMessage has "auth.login_failed"), reutilizados = countif(SyslogMessage has "auth.refresh_reuse") | where fallidos >= 30 or reutilizados >= 1'
+          query: 'Syslog | where ProcessName startswith "${apiProcessFilter}" | where SyslogMessage has "\\"msg\\":\\"security_event\\"" | summarize fallidos = countif(SyslogMessage has "auth.login_failed" or SyslogMessage has "mfa.failed"), bloqueos = countif(SyslogMessage has "ratelimit.blocked" and SyslogMessage contains "\\"category\\":\\"auth"), reutilizados = countif(SyslogMessage has "auth.refresh_reuse") | where fallidos >= 10 or bloqueos >= 5 or reutilizados >= 1'
           timeAggregation: 'Count'
           operator: 'GreaterThan'
           threshold: 0

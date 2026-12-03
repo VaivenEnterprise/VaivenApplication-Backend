@@ -30,9 +30,12 @@ count() { printf '%s\n' "$L" | grep -cE -- "$1" || true; }
 
 requests=$(count 'msg=request|"msg":"request"')
 s5xx=$(count '(status=5[0-9][0-9]|"status":5[0-9][0-9])')
-login_failed=$(count 'auth\.login_failed')
+# Spec 027: los fallos de MFA cuentan como fallos de autenticación y los 429
+# de los límites de autenticación (categoría auth*) se cuentan aparte.
+login_failed=$(count 'auth\.login_failed|mfa\.failed')
+auth_limited=$(count 'ratelimit\.blocked.*(category=auth|"category":"auth)')
 refresh_reuse=$(count 'auth\.refresh_reuse')
 restarts=$(docker inspect -f '{{.RestartCount}}' "$C")
 
-printf 'ALERT_COUNTS {"env":"%s","window":"%s","requests":%d,"s5xx":%d,"loginFail":%d,"reuse":%d,"restarts":%d}\n' \
-  "$ENV_NAME" "$WINDOW" "$requests" "$s5xx" "$login_failed" "$refresh_reuse" "$restarts"
+printf 'ALERT_COUNTS {"env":"%s","window":"%s","requests":%d,"s5xx":%d,"loginFail":%d,"authLimited":%d,"reuse":%d,"restarts":%d}\n' \
+  "$ENV_NAME" "$WINDOW" "$requests" "$s5xx" "$login_failed" "$auth_limited" "$refresh_reuse" "$restarts"
