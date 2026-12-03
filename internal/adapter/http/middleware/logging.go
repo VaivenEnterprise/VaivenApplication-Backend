@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"github.com/go-chi/chi/v5"
+
 	"log/slog"
 	"net/http"
 	"time"
@@ -28,6 +30,11 @@ func Logging(log *slog.Logger) func(http.Handler) http.Handler {
 				slog.Int("status", rec.status),
 				slog.Float64("durationMs", float64(time.Since(start).Microseconds())/1000),
 				slog.String("requestId", respond.RequestID(r.Context())),
+			}
+			// Spec 027: el patrón de la ruta permite agrupar métricas por ruta
+			// sin depender de los ids del path.
+			if rc := chi.RouteContext(r.Context()); rc != nil && rc.RoutePattern() != "" {
+				attrs = append(attrs, slog.String("route", rc.RoutePattern()))
 			}
 			// Spec 027: une el log de la petición con su traza (si hay).
 			if sc := trace.SpanContextFromContext(r.Context()); sc.IsValid() {

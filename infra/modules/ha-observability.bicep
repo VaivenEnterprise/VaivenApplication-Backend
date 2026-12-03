@@ -141,9 +141,12 @@ resource collectionRule 'Microsoft.Insights/dataCollectionRules@2023-03-11' = {
           'workspace'
         ]
         outputStream: 'Microsoft-Syslog'
-        // Cuota: de la API solo se guardan avisos, errores, eventos de seguridad y los
-        // «request» con estado 5xx; los «request» normales se descartan en el agente.
-        transformKql: 'source | where (ProcessName !startswith "${apiProcessFilter}") or (SyslogMessage !has "\\"msg\\":\\"request\\"") or (SyslogMessage has "\\"status\\":5")'
+        // Cuota: de la API se guardan avisos, errores, eventos de seguridad, spans de
+        // traza y, de los «request», los 5xx, los lentos (≥ 1500 ms) y una muestra
+        // fija de 1 en 16 (requestId terminado en 0) para las métricas del workbook
+        // (spec 027). Antes el filtro `has "status":5` no coincidía con «503»
+        // (has busca términos completos) y se perdían también los 5xx.
+        transformKql: 'source | extend codigo = toint(extract("\\"status\\":([0-9]+)", 1, SyslogMessage)), ms = toreal(extract("\\"durationMs\\":([0-9.]+)", 1, SyslogMessage)), fin = extract("\\"requestId\\":\\"[^\\"]*([0-9a-f])\\"", 1, SyslogMessage) | where (ProcessName !startswith "${apiProcessFilter}") or (SyslogMessage !has "\\"msg\\":\\"request\\"") or codigo >= 500 or ms >= 1500 or fin == "0" | project-away codigo, ms, fin'
       }
     ]
   }
@@ -295,8 +298,8 @@ resource errors5xx 'Microsoft.Insights/scheduledQueryRules@2022-06-15' = {
   location: location
   tags: tags
   properties: {
-    displayName: 'VAIVEN: respuestas 5xx elevadas'
-    description: 'Diez o más respuestas 5xx de la API en 15 minutos.'
+    displayName: 'VAIVEN: respuestas 5xx elevadas o API lenta'
+    description: 'En 15 minutos: diez o más respuestas 5xx de la API, o diez o más peticiones de 1500 ms o más (spec 027; misma regla para no pagar una tercera).'
     severity: 2
     enabled: true
     scopes: [
@@ -307,7 +310,7 @@ resource errors5xx 'Microsoft.Insights/scheduledQueryRules@2022-06-15' = {
     criteria: {
       allOf: [
         {
-          query: 'Syslog | where ProcessName startswith "${apiProcessFilter}" | where SyslogMessage has "\\"msg\\":\\"request\\"" and SyslogMessage has "\\"status\\":5" | summarize errores = count() by Computer | where errores >= 10'
+          query: 'Syslog | where ProcessName startswith "${apiProcessFilter}" | where SyslogMessage has "\\"msg\\":\\"request\\"" | extend r = parse_json(SyslogMessage) | summarize errores = countif(toint(r.status) >= 500), lentas = countif(todouble(r.durationMs) >= 1500) by Computer | where errores >= 10 or lentas >= 10'
           timeAggregation: 'Count'
           operator: 'GreaterThan'
           threshold: 0
@@ -360,6 +363,85 @@ resource authBurst 'Microsoft.Insights/scheduledQueryRules@2022-06-15' = {
         actionGroup.id
       ]
     }
+  }
+}
+
+// 5. Workbook de métricas RED (spec 027, RF-04): latencia y errores por ruta a
+// partir de los logs «request» que ya llegan (sin ingesta nueva ni costo). Las
+// trazas con error vienen de los «trace_span» guardados por el muestreo.
+var requestsBase = 'Syslog | where ProcessName startswith "${apiProcessFilter}" | where SyslogMessage has "\\"msg\\":\\"request\\"" | extend r = parse_json(SyslogMessage) | extend ruta = strcat(tostring(r.method), " ", tostring(r.route)), estado = toint(r.status), ms = todouble(r.durationMs), muestra = tostring(r.requestId) endswith "0" | extend ms_muestra = iff(muestra, ms, real(null))'
+var workbookContent = {
+  version: 'Notebook/1.0'
+  items: [
+    {
+      type: 1
+      content: {
+        json: '## VAIVÉN: latencia y errores por ruta\nMétricas RED a partir de los logs de cada petición (spec 027). Las trazas completas de las peticiones con error o lentas están en los registros «trace_span».'
+      }
+      name: 'titulo'
+    }
+    {
+      type: 3
+      content: {
+        version: 'KqlItem/1.0'
+        query: '${requestsBase} | summarize peticiones_aprox = countif(muestra) * 16, pct_4xx_muestra = round(100.0 * countif(muestra and estado between (400 .. 499)) / max_of(countif(muestra), 1), 2), errores_5xx = countif(estado >= 500), lentas = countif(ms >= 1500), p50_ms = percentile(ms_muestra, 50), p95_ms = percentile(ms_muestra, 95), p99_ms = percentile(ms_muestra, 99) by entorno = ProcessName, ruta | order by p95_ms desc'
+        size: 0
+        timeContext: {
+          durationMs: 86400000
+        }
+        queryType: 0
+        resourceType: 'microsoft.operationalinsights/workspaces'
+        visualization: 'table'
+      }
+      name: 'red-por-ruta'
+    }
+    {
+      type: 3
+      content: {
+        version: 'KqlItem/1.0'
+        query: '${requestsBase} | summarize p95_ms = percentile(ms_muestra, 95), errores_5xx = countif(estado >= 500), lentas = countif(ms >= 1500), peticiones_aprox = countif(muestra) * 16 by bin(TimeGenerated, 15m), entorno = ProcessName | order by TimeGenerated asc'
+        size: 0
+        timeContext: {
+          durationMs: 86400000
+        }
+        queryType: 0
+        resourceType: 'microsoft.operationalinsights/workspaces'
+        visualization: 'timechart'
+      }
+      name: 'red-en-el-tiempo'
+    }
+    {
+      type: 3
+      content: {
+        version: 'KqlItem/1.0'
+        query: 'Syslog | where ProcessName startswith "${apiProcessFilter}" | where SyslogMessage has "\\"msg\\":\\"trace_span\\"" | extend s = parse_json(SyslogMessage) | where tostring(s.status) == "error" and isempty(tostring(s.parentSpanId)) | project TimeGenerated, entorno = ProcessName, traceId = tostring(s.traceId), operacion = tostring(s.name), ms = todouble(s.durationMs) | top 20 by TimeGenerated desc'
+        size: 0
+        timeContext: {
+          durationMs: 86400000
+        }
+        queryType: 0
+        resourceType: 'microsoft.operationalinsights/workspaces'
+        visualization: 'table'
+      }
+      name: 'trazas-con-error'
+    }
+  ]
+  isLocked: false
+  fallbackResourceIds: [
+    workspace.id
+  ]
+}
+
+resource redWorkbook 'Microsoft.Insights/workbooks@2023-06-01' = {
+  name: guid(resourceGroup().id, namePrefix, 'workbook-red')
+  location: location
+  tags: tags
+  kind: 'shared'
+  properties: {
+    displayName: 'VAIVEN: latencia y errores por ruta'
+    category: 'workbook'
+    sourceId: workspace.id
+    serializedData: string(workbookContent)
   }
 }
 

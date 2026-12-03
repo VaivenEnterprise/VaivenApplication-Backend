@@ -13,5 +13,5 @@
 
 - [x] **T005** Telemetría OpenTelemetry con exportador a `slog` y muestreo
 - [x] **T006** Middleware de trazas, `traceparent` y spans de Mongo, Redis y HTTP saliente
-- [ ] **T007** Workbook RED y alerta de lentitud en Bicep
+- [x] **T007** Workbook RED y alerta de lentitud en Bicep
 - [ ] **T008** PR de la fase 2 y aplicación en Azure

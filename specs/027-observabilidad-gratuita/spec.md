@@ -22,8 +22,8 @@ En la evaluación DevSecOps del 2026-12-02 quedaron **dos controles de costo cer
 
 ### Fase 2 — Métricas y trazas (OpenTelemetry) sin costo
 
-- **RF-04 Métricas RED.** Un **workbook** de Azure Monitor (en Bicep) con, por ruta y entorno: peticiones por minuto, % de 4xx y 5xx, latencia p50/p95/p99, y las 10 rutas más lentas. Se alimenta de los logs `request` que ya existen (sin ingesta nueva).
-- **RF-05 Alerta de lentitud.** Regla de consulta: p95 de latencia > **1 500 ms** durante 15 minutos con ≥ 50 peticiones → aviso al grupo de acción.
+- **RF-04 Métricas RED.** Un **workbook** de Azure Monitor (en Bicep, gratuito) con, por ruta y entorno: peticiones (estimadas), errores 5xx, peticiones lentas, latencia p50/p95/p99, su evolución cada 15 min y las últimas trazas con error. La DCR conserva de los logs `request` los 5xx, los lentos (≥ 1 500 ms) y una **muestra fija de 1 en 16** (`requestId` terminado en 0): los percentiles se calculan solo con la muestra (sin sesgo) y el total se estima ×16. El log `request` lleva además el patrón de la ruta (`route`).
+- **RF-05 Alerta de lentitud.** La regla de 5xx (`vaiven-alert-5xx`) se dispara también con **10 o más peticiones de 1 500 ms o más** en 15 minutos. Se suma a la regla existente para no pagar una tercera regla de registros. **Hallazgo corregido:** la transformación anterior de la DCR filtraba con `has "status":5`, que no coincide con «503» (`has` busca términos completos), así que se descartaban también los 5xx y la alerta de errores nunca tenía datos; ahora compara el código numérico.
 - **RF-06 Trazas.** La API usa **OpenTelemetry** (`otel`, `otel/sdk`, `otelhttp`): cada petición abre un span con `traceparent` W3C (acepta el del cliente si es válido, si no genera uno) y crea spans hijos para MongoDB, Redis y las llamadas HTTP salientes (Cloudinary, Content Safety, IA, SMTP). Cada línea de log lleva `traceId` y `spanId`.
 - **RF-07 Exportación sin costo.** Los spans se exportan como **líneas JSON en el log** (exportador propio sobre `slog`), con muestreo: **100 % de las peticiones con error o lentas (> 1 500 ms)** y **5 % del resto**, para no pasar el tope diario de 0,15 GB. Sin colector, sin contenedor extra y sin servicio de pago.
 - **RF-08 Respuesta.** La API devuelve `traceparent` en la respuesta para que la app pueda reportar el identificador en un error.
@@ -36,7 +36,7 @@ En la evaluación DevSecOps del 2026-12-02 quedaron **dos controles de costo cer
 | CA-01 | 5 respuestas 429 de autenticación en 15 min (por IP, por cuenta o por identidad) generan 5 eventos `ratelimit.blocked` de categoría `auth*` y disparan la alerta. |
 | CA-02 | 10 logins fallidos (sin llegar al 429) disparan la alerta; 9 no. |
 | CA-03 | La prueba real en staging (RF-03) llega por correo. |
-| CA-04 | El workbook muestra p50/p95/p99 y % de errores por ruta en staging y producción. |
+| CA-04 | El workbook muestra p50/p95/p99, errores y lentas por ruta en staging y producción; la DCR conserva 5xx, lentas y la muestra (validado con datos de ejemplo en Log Analytics). |
 | CA-05 | Una petición con `traceparent` válido conserva el `traceId`; una sin él recibe uno nuevo; ambos aparecen en el log y en la respuesta. |
 | CA-06 | Una petición con error 5xx siempre deja su traza completa (incluidos los spans de MongoDB y Redis). |
 | CA-07 | La ingesta diaria estimada sigue bajo 0,15 GB con el tráfico actual. |

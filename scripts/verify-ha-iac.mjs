@@ -228,6 +228,24 @@ function validate(arm, params) {
   for (const piece of ['mfa.failed', 'ratelimit.blocked', 'fallidos >= 10', 'bloqueos >= 5', 'reutilizados >= 1']) {
     assert.ok(authQuery.includes(piece), `la alerta de autenticación debe incluir «${piece}»`);
   }
+  // Spec 027 (RF-04 y RF-05): la lentitud va en la misma regla de 5xx (una
+  // tercera regla de registros costaría) y el workbook RED es gratuito.
+  const errQuery = logAlerts.map(a => a.properties.criteria.allOf[0].query).find(q => q.includes('errores >= 10'));
+  assert.ok(errQuery && errQuery.includes('lentas >= 10') && errQuery.includes('toint(r.status) >= 500'), 'la regla de 5xx debe incluir la condición de lentitud y comparar el estado como número');
+  // La DCR debe conservar 5xx, lentas y la muestra (el `has "status":5` anterior
+  // no coincidía con «503» y descartaba también los 5xx).
+  const dcrKql = JSON.stringify(obs.resources ?? []);
+  for (const piece of ['codigo >= 500', 'ms >= 1500', 'fin == \\"0\\"']) {
+    assert.ok(dcrKql.includes(piece), `la transformación de la DCR debe incluir «${piece}»`);
+  }
+  const workbooks = byType(obs, 'Microsoft.Insights/workbooks');
+  assert.equal(workbooks.length, 1, 'un workbook de métricas RED');
+  // En el ARM compilado serializedData es string(variables('workbookContent')).
+  assert.match(String(workbooks[0].properties.serializedData), /workbookContent/);
+  const wbData = JSON.stringify(obs.variables?.workbookContent ?? {});
+  for (const piece of ['red-por-ruta', 'red-en-el-tiempo', 'trazas-con-error', 'percentile(ms_muestra, 95)', 'trace_span']) {
+    assert.ok(wbData.includes(piece), `el workbook debe incluir «${piece}»`);
+  }
   const actionGroup = byType(obs, 'Microsoft.Insights/actionGroups')[0];
   assert.deepEqual(Object.keys(actionGroup.properties).filter(k => /sms|voice|webhook|azureApp|itsm|logicApp/i.test(k)), [], 'solo correo (los demás canales cuestan)');
 

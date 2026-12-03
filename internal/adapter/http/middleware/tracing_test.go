@@ -54,6 +54,9 @@ func TestTracingAcceptsAndReturnsTraceparent(t *testing.T) { // RF-06, RF-08, CA
 		t.Fatalf("spans = %v", spans)
 	}
 	// El log de la petición lleva traceId y spanId.
+	if !strings.Contains(logs.String(), `"route":"/api/v1/items/{id}"`) {
+		t.Errorf("el log debe llevar el patrón de la ruta: %s", logs.String())
+	}
 	if !strings.Contains(logs.String(), `"traceId":"4bf92f3577b34da6a3ce929d0e0e4736"`) || !strings.Contains(logs.String(), `"spanId":"`) {
 		t.Errorf("log = %s", logs.String())
 	}
