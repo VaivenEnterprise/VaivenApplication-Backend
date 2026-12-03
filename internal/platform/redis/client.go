@@ -72,7 +72,10 @@ func NewClient(url, appEnv string, options ...Option) (*Client, error) {
 		opts.TLSConfig.RootCAs = pool
 		opts.TLSConfig.MinVersion = tls.VersionTLS12
 	}
-	return &Client{rdb: goredis.NewClient(opts), prefix: Prefix(appEnv)}, nil
+	rdb := goredis.NewClient(opts)
+	// Spec 027: un span por comando dentro de las peticiones trazadas.
+	rdb.AddHook(tracingHook{})
+	return &Client{rdb: rdb, prefix: Prefix(appEnv)}, nil
 }
 
 // Prefix devuelve el prefijo de claves de un entorno: vaiven:<APP_ENV>:.

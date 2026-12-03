@@ -74,6 +74,7 @@ import (
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/platform/mongodb"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/platform/redis"
 	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/platform/security"
+	"github.com/VaivenEnterprise/VaivenApplication-Backend/internal/platform/telemetry"
 	ratingshttp "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/ratings/adapter/http"
 	ratingsmongo "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/ratings/adapter/mongo"
 	ratingsusecase "github.com/VaivenEnterprise/VaivenApplication-Backend/internal/ratings/usecase"
@@ -136,6 +137,18 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// Trazas de OpenTelemetry al log (spec 027, fase 2): sin colector ni
+	// servicio de pago; las llamadas HTTP salientes de los clientes que usan
+	// http.DefaultTransport también quedan trazadas.
+	if cfg.Telemetry.Enabled {
+		shutdownTraces := telemetry.Setup(telemetry.Config{
+			SampleRatio: cfg.Telemetry.SampleRatio, SlowThreshold: cfg.Telemetry.SlowThreshold, Log: log,
+		})
+		defer func() { _ = shutdownTraces(context.Background()) }()
+		http.DefaultTransport = telemetry.WrapTransport(http.DefaultTransport)
+		log.Info("trazas activas", "muestreo", cfg.Telemetry.SampleRatio, "lentas", cfg.Telemetry.SlowThreshold)
+	}
 
 	if cfg.DataTLSAllowPlaintext {
 		log.Warn("DATA_TLS_ALLOW_PLAINTEXT activo: MongoDB o Redis sin TLS; es temporal (spec 024)")

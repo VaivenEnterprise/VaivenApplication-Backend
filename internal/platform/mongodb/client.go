@@ -117,7 +117,9 @@ func clientOptions(uri string, timeout time.Duration) *options.ClientOptions {
 	return options.Client().
 		ApplyURI(uri).
 		SetServerSelectionTimeout(timeout).
-		SetBSONOptions(&options.BSONOptions{NilSliceAsEmpty: true, NilMapAsEmpty: true})
+		SetBSONOptions(&options.BSONOptions{NilSliceAsEmpty: true, NilMapAsEmpty: true}).
+		// Spec 027: un span por comando dentro de las peticiones trazadas.
+		SetMonitor(TracingMonitor())
 }
 
 // TLSConfig arma la configuración TLS que confía solo en la CA del archivo PEM
