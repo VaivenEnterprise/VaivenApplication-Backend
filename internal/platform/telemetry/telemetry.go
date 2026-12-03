@@ -151,7 +151,7 @@ func (p *TailProcessor) export(s sdktrace.ReadOnlySpan) {
 		attrs = append(attrs, slog.String("parentSpanId", s.Parent().SpanID().String()))
 	}
 	for _, kv := range s.Attributes() {
-		attrs = append(attrs, slog.String(string(kv.Key), kv.Value.Emit()))
+		attrs = append(attrs, slog.String(string(kv.Key), kv.Value.String()))
 	}
 	p.cfg.Log.LogAttrs(context.Background(), slog.LevelInfo, "trace_span", attrs...)
 }

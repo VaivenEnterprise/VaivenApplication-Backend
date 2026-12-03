@@ -47,7 +47,7 @@ func TestTracingHook(t *testing.T) { // spec 027, RF-06, RF-09
 	}
 	for _, s := range ended {
 		for _, kv := range s.Attributes() {
-			if kv.Value.Emit() == "vaiven:staging:secreto" {
+			if kv.Value.String() == "vaiven:staging:secreto" {
 				t.Error("el span no lleva claves")
 			}
 		}

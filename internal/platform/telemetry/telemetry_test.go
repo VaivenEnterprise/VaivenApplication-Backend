@@ -100,7 +100,8 @@ func TestTailSamplingRatio(t *testing.T) {
 		if ratioKeep(id, 0.05) {
 			kept++
 		}
-		if ratioKeep(id, 0.05) != ratioKeep(id, 0.05) {
+		again := id
+		if keep := ratioKeep(again, 0.05); keep != ratioKeep(id, 0.05) {
 			t.Fatal("no determinista")
 		}
 	}

@@ -53,7 +53,7 @@ func TestTracingMonitor(t *testing.T) { // spec 027, RF-06, RF-09
 	}
 	got := map[string]string{}
 	for _, kv := range find.Attributes() {
-		got[string(kv.Key)] = kv.Value.Emit()
+		got[string(kv.Key)] = kv.Value.String()
 	}
 	if got["db.collection.name"] != "users" || got["db.operation.name"] != "find" || got["db.system"] != "mongodb" {
 		t.Errorf("atributos = %v", got)

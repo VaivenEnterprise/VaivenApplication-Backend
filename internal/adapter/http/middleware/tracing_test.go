@@ -62,7 +62,7 @@ func TestTracingAcceptsAndReturnsTraceparent(t *testing.T) { // RF-06, RF-08, CA
 	}
 	// CA-08: el span no lleva el id de la ruta, la query ni el correo.
 	for _, kv := range spans[0].Attributes() {
-		v := kv.Value.Emit()
+		v := kv.Value.String()
 		if strings.Contains(v, "6730f1c2") || strings.Contains(v, "ana@example.com") || strings.Contains(v, "email=") {
 			t.Errorf("atributo con datos: %s=%s", kv.Key, v)
 		}
